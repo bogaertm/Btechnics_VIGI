@@ -18,6 +18,16 @@ if busy and os.path.exists(busy):   # eerste poging: recorder bezet
     os.remove(busy)
     sys.stderr.write("Server returned 4XX Client Error, but not one of 40{0,1,3,4}\n")
     sys.exit(1)
+kapot = os.environ.get("FAKE_NO_PARAMS_FILE")
+if kapot and os.path.exists(kapot):   # stroom begint zonder beeldinstellingen, zo vaak als het bestand zegt
+    n = int(open(kapot).read())
+    if n > 1:
+        open(kapot, "w").write(str(n - 1))
+    else:
+        os.remove(kapot)
+    sys.stderr.write("[mp4 @ 0x1] dimensions not set\nCould not write header (incorrect codec parameters ?): Invalid argument\n"
+                     "Stream #0:0: Video: hevc, none, 90k tbr, 90k tbn\n")
+    sys.exit(1)
 dur = float(args[args.index("-t") + 1])
 sys.stderr.write("Stream #0:0: Video: hevc (Main), yuv420p, 3288x1850\n")
 sys.stderr.flush()

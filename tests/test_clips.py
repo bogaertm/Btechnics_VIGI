@@ -57,6 +57,27 @@ async def test_clip_wacht_als_recorder_bezet(hass, tmp_path, monkeypatch):
     assert clip.state == "ready"
 
 
+async def test_clip_opnieuw_als_stroom_zonder_beeldinstellingen_begint(hass, tmp_path, monkeypatch):
+    """22/12/2026: 'dimensions not set' liet de hele opname mislukken; een nieuwe replay lukt meestal wel."""
+    import asyncio
+    real = asyncio.sleep
+    monkeypatch.setattr("custom_components.btechnics_vigi.clips.asyncio.sleep", lambda s: real(0))
+    monkeypatch.setattr(ClipManager, "_binary", lambda self: FAKE)
+    teller = tmp_path / "teller"
+    monkeypatch.setenv("FAKE_NO_PARAMS_FILE", str(teller))
+    now = int(time.time())
+    m = ClipManager(hass, VigiClient(None, "1.2.3.4", "u", "p"), tmp_path / "clips")
+    teller.write_text("2")
+    clip = await m.start(3, "Cafe toog", now - 100, now - 93, [], "x")
+    await _wait(clip)
+    assert clip.state == "ready", clip.error
+    teller.write_text("99")                                  # blijft mislukken: stoppen met een duidelijke melding
+    clip = await m.start(3, "Cafe toog", now - 200, now - 193, [], "x")
+    await _wait(clip)
+    assert clip.state == "error" and "geen bruikbaar beeld" in clip.error
+    assert int(teller.read_text()) == 95
+
+
 async def test_clip_niet_in_de_toekomst_en_max_15_min(hass, tmp_path, monkeypatch):
     monkeypatch.setattr(ClipManager, "_binary", lambda self: FAKE)
     now = int(time.time())

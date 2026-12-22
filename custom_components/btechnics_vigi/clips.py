@@ -33,6 +33,10 @@ KEEP_S = 2 * 3600
 MAX_TOTAL_BYTES = 1_500_000_000
 _TIME_RE = re.compile(rb"time=(\d+):(\d+):([\d.]+)")
 _BUSY_RE = re.compile(r"4XX|Client Error|failed: 4\d\d|Connection refused|timed out", re.I)
+# de stroom begon zonder beeldinstellingen (H.265 VPS/SPS/PPS): "Video: hevc, none", ffmpeg kan dan geen mp4 schrijven.
+# Gezien op 22/12/2026 (kanaal 3); een nieuwe poging start een nieuwe replay.
+_NO_PARAMS_RE = re.compile(r"dimensions not set|Could not write header|Could not find codec parameters|unspecified size", re.I)
+NO_PARAMS_TRIES = 4
 
 
 def _mask(txt: str) -> str:
@@ -236,6 +240,7 @@ class ClipManager:
         s, e = clip.pieces[i]
         url = self.client.replay_url(clip.channel, s, e)
         target = work / f"p{i:04d}.mp4"
+        zonder_beeld = 0
         for poging in range(10):
             await self._slots.acquire(clip)
             try:
@@ -248,7 +253,14 @@ class ClipManager:
             if _BUSY_RE.search(err):
                 await asyncio.sleep(3 + poging)
                 continue
-            raise RuntimeError(f"deel {i + 1}: {err}")
+            if _NO_PARAMS_RE.search(err):
+                zonder_beeld += 1
+                if zonder_beeld < NO_PARAMS_TRIES:
+                    _LOGGER.debug("Kanaal %s deel %s: stroom zonder beeldinstellingen, poging %s", clip.channel, i + 1, zonder_beeld)
+                    await asyncio.sleep(1)
+                    continue
+                raise RuntimeError(f"deel {i + 1}: de recorder stuurde geen bruikbaar beeld, probeer opnieuw")
+            raise RuntimeError(f"deel {i + 1}: {err[-300:]}")
         raise RuntimeError("recorder bezet (max 4 afspeelsessies), later opnieuw proberen")
 
     async def _ffmpeg_piece(self, clip: Clip, i: int, url: str, dur: int, target: Path) -> tuple[bool, str]:
@@ -278,10 +290,11 @@ class ClipManager:
             return False, "timed out"
         except asyncio.CancelledError:
             proc.kill()
+            await proc.wait()
             raise
         txt = tail.decode(errors="replace")
         if proc.returncode != 0 or last <= 0:
-            return False, _mask(txt)[-300:]
+            return False, _mask(txt)[-1500:]
         clip.done_s[i] = dur
         clip.lengths[i] = last
         return True, ""
