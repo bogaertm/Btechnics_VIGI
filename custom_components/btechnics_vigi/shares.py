@@ -48,6 +48,9 @@ MAX_BYTES = 3_000_000_000          # alle dossiers samen
 GAP_S = 20                         # stopt een deel zoveel te vroeg, dan is de stroom onderbroken: opnieuw ophalen
 KEEP_CLOSED_S = 90 * 86400         # verslag (wie keek, aanduidingen) na het sluiten, zonder beelden
 MAX_VIEWERS = 25
+REGISTER_S = 365 * 86400           # register van raadplegingen, ook als het dossier zelf al weg is
+REGISTER_MAX = 20_000
+VIEW_GAP_S = 30 * 60               # dezelfde persoon in hetzelfde dossier: binnen een half uur een regel
 MAX_MOMENTS = 100                  # per kijker
 TRIES = 5                          # foute codes na elkaar, dan 15 min wachten
 LOCK_S = 15 * 60
@@ -125,6 +128,10 @@ class ShareManager:
         self.messenger = Messenger(hass, coord.entry.entry_id)
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{coord.entry.entry_id}.dossiers", private=True)
         self._bad: dict[str, list[float]] = {}
+        # apart bestand: een dossier verwijderen mag het register niet wissen
+        self._reg_store: Store = Store(hass, 1, f"{DOMAIN}.{coord.entry.entry_id}.register", private=True)
+        self.register: list[dict] = []
+        self._viewed: dict[tuple[str, str], tuple[float, dict]] = {}
         self._unsub = None
         self._loaded = False
 
@@ -132,6 +139,7 @@ class ShareManager:
     async def async_load(self) -> None:
         self.shares = (await self._store.async_load() or {}).get("shares", {})
         await self.messenger.async_load()
+        self.register = (await self._reg_store.async_load() or {}).get("register", [])
         self._loaded = True
         await self._tick()
         for s in self.open_shares():
@@ -146,10 +154,15 @@ class ShareManager:
             await self._stop_prep(sid)
         if self._loaded:      # nooit een lege lijst over de bewaarde dossiers schrijven
             await self._store.async_save(self._data())
+            await self._reg_store.async_save(self._reg_data())
 
     @callback
     def _data(self) -> dict:
         return {"shares": self.shares}
+
+    @callback
+    def _reg_data(self) -> dict:
+        return {"register": self.register}
 
     @callback
     def _save(self) -> None:
@@ -164,6 +177,9 @@ class ShareManager:
 
     async def _tick(self, _now=None) -> None:
         now = time.time()
+        if self.register and self.register[0]["ts"] < now - REGISTER_S:
+            self.register = [r for r in self.register if r["ts"] >= now - REGISTER_S]
+            self._reg_store.async_delay_save(self._reg_data, 5)
         for s in list(self.shares.values()):
             if s["state"] == "open" and now >= s["expires"]:
                 await self.close(s["id"], "verlopen")
@@ -220,6 +236,7 @@ class ShareManager:
         self.shares[sid] = share
         await self._store.async_save(self._data())
         self._audit(f"dossier \"{title}\" gemaakt door {share['created_by']} voor {', '.join(names)}")
+        self.note(share["created_by"], "dossier gemaakt", share)
         self._start_prep(share)
         return share, keys
 
@@ -333,6 +350,7 @@ class ShareManager:
             self._log(v, "code versturen via WhatsApp mislukt")
             raise ShareError("De code versturen lukt nu niet. Probeer straks opnieuw of vraag hulp aan je verantwoordelijke.") from e
         self._log(v, "code gevraagd en verstuurd")
+        self.note(v["name"], "code gevraagd, verstuurd via WhatsApp", s)
         await self._store.async_save(self._data())
 
     async def revoke(self, sid: str, vid: str) -> None:
@@ -341,21 +359,23 @@ class ShareManager:
         self._log(v, "toegang gestopt")
         await self._store.async_save(self._data())
 
-    async def close(self, sid: str, state: str = "gestopt") -> None:
+    async def close(self, sid: str, state: str = "gestopt", who: str = "automatisch") -> None:
         s = self.get(sid)
         if s["state"] == "open":
             s["state"], s["closed"] = state, int(time.time())
             for v in s["viewers"]:
                 v["session"] = v["phone"] = None       # het nummer is niet meer nodig
             self._audit(f"dossier \"{s['title']}\" {state}, foto's gewist")
+            self.note(who, f"dossier {state}, foto's gewist", s)
         await self._stop_prep(sid)
         self.frames.pop(sid, None)
         self.prep.pop(sid, None)
         await self.hass.async_add_executor_job(shutil.rmtree, str(self.folder / sid), True)
         await self._store.async_save(self._data())
 
-    async def delete(self, sid: str) -> None:
-        await self.close(sid)
+    async def delete(self, sid: str, who: str = "automatisch") -> None:
+        await self.close(sid, who=who)
+        self.note(who, "verslag verwijderd", self.get(sid))
         self.shares.pop(sid, None)
         await self._store.async_save(self._data())
 
@@ -378,6 +398,26 @@ class ShareManager:
                 "photos": sum(len(x) for x in self.frames.get(sid, {}).values())}
 
     # ---------- logboek ----------
+    @callback
+    def note(self, who: str, what: str, s: dict | None = None) -> dict:
+        """Regel in het register: wie, wat, wanneer en in welk dossier. Blijft een jaar, los van het dossier."""
+        r = {"ts": int(time.time()), "who": who, "what": what, "share": s["id"] if s else None, "title": s["title"] if s else None}
+        self.register = (self.register + [r])[-REGISTER_MAX:]
+        self._reg_store.async_delay_save(self._reg_data, 5)
+        return r
+
+    @callback
+    def viewed(self, uid: str, who: str, s: dict) -> None:
+        """Een beheerder bekijkt foto's: een regel per half uur kijken, met het aantal foto's."""
+        now, key = time.time(), (uid, s["id"])
+        last, r = self._viewed.get(key, (0, None))
+        if r is None or now - last > VIEW_GAP_S:
+            r = self.note(who, "foto's bekeken als beheerder", s)
+            r["n"] = 0
+        r["n"] += 1
+        self._viewed[key] = (now, r)
+        self._reg_store.async_delay_save(self._reg_data, 5)
+
     @callback
     def _log(self, v: dict, what: str) -> None:
         v["log"] = (v["log"] + [[int(time.time()), what]])[-300:]
@@ -448,6 +488,7 @@ class ShareManager:
         v.setdefault("opened", int(now))
         self._log(v, "aangemeld")
         self._audit(f"dossier \"{s['title']}\" geopend door {v['name']}")
+        self.note(v["name"], "dossier geopend als kijker", s)
         await self._store.async_save(self._data())
         return secret
 

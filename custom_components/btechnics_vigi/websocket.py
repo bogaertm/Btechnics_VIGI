@@ -37,7 +37,7 @@ def async_register_ws(hass: HomeAssistant) -> None:
     hass.data[_REG] = True
     for f in (ws_channels, ws_days, ws_search, ws_replay, ws_replay_stop, ws_live, ws_webrtc, ws_ice, ws_clip_start, ws_clip_status,
               ws_clip_cancel, ws_events, ws_events_status,
-              ws_names_set, ws_contacts, ws_share_list, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
+              ws_names_set, ws_contacts, ws_share_list, ws_share_register, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
         websocket_api.async_register_command(hass, f)
 
 
@@ -388,6 +388,19 @@ async def ws_share_list(hass, connection, msg):
                                        "wa": c.shares.messenger.ready, "intro": INTRO, "contacts": c.shares.messenger.contacts})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/register", vol.Optional("entry_id"): str,
+                                  vol.Optional("share_id"): str})
+@websocket_api.async_response
+async def ws_share_register(hass, connection, msg):
+    """Wie maakte, opende, bekeek of verwijderde wat; nieuwste eerst."""
+    c = _admin_coord(hass, connection, msg)
+    if not c:
+        return
+    sid = msg.get("share_id")
+    rows = [r for r in reversed(c.shares.register) if not sid or r["share"] == sid]
+    connection.send_result(msg["id"], {"register": rows[:500], "total": len(rows)})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/create", vol.Optional("entry_id"): str,
                                   vol.Required("title"): str, vol.Required("reason"): str,
                                   vol.Required("channels"): [int], vol.Required("start"): int, vol.Required("end"): int,
@@ -419,21 +432,26 @@ async def ws_share_action(hass, connection, msg):
     if not c:
         return
     m, sid, act, key = c.shares, msg["share_id"], msg["action"], None
+    who = connection.user.name or connection.user.id
     try:
         if act == "add":
             key = await m.add_viewer(sid, msg.get("name", ""), msg.get("contact"))
+            m.note(who, f"kijker {key['name']} toegevoegd", m.get(sid))
         elif act == "renew":
             key = await m.renew(sid, msg.get("viewer", ""))
+            m.note(who, f"nieuwe link voor {key['name']}", m.get(sid))
         elif act == "send":
             await m.send_link(sid, msg.get("viewer", ""), msg.get("intro", ""), _kijk_base(hass))
+            m.note(who, f"link via WhatsApp verstuurd naar {m._viewer(m.get(sid), msg['viewer'])['name']}", m.get(sid))  # noqa: SLF001
         elif act == "revoke":
             await m.revoke(sid, msg.get("viewer", ""))
+            m.note(who, f"toegang gestopt voor {m._viewer(m.get(sid), msg['viewer'])['name']}", m.get(sid))  # noqa: SLF001
         elif act == "close":
-            await m.close(sid)
+            await m.close(sid, who=who)
         elif act == "restart":
             await m.restart_prep(sid)
         else:
-            await m.delete(sid)
+            await m.delete(sid, who)
     except ShareError as e:
         connection.send_error(msg["id"], "share_error", str(e))
         return

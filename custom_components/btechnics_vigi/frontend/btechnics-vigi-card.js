@@ -381,10 +381,28 @@ class BtechnicsVigiCard extends HTMLElement {
       <div class="dlist">${(this._dos || []).map((s) => `<button class="ditem" data-id="${esc(s.id)}"><b>${esc(s.title)}</b>
         <span class="sub">${esc(this._dosWin(s))}</span><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span>
         <span class="sub">${s.viewers.length} ${s.viewers.length === 1 ? "kijker" : "kijkers"}, ${s.moments.length} ${s.moments.length === 1 ? "aanduiding" : "aanduidingen"}</span></button>`).join("")
-        || `<div class="empty">Nog geen dossiers.</div>`}</div>`;
+        || `<div class="empty">Nog geen dossiers.</div>`}</div>
+      <details id="dreg"><summary>Logboek van alle raadplegingen</summary><div class="rlist"></div></details>`;
+    this._bindReg(body);
     body.querySelector("#dlijst").addEventListener("click", () => { this._dosList = true; this._drawDos(); });
     body.querySelector("#dnew").addEventListener("click", () => { this._dosNew = true; this._drawDos(); });
     body.querySelectorAll(".ditem").forEach((b) => b.addEventListener("click", () => { this._dosId = b.dataset.id; this._drawDos(); }));
+  }
+
+  // register: laadt pas bij het openklappen
+  _bindReg(body, sid) {
+    const el = body.querySelector("#dreg");
+    if (!el) return;
+    el.addEventListener("toggle", async () => {
+      const box = el.querySelector(".rlist");
+      if (!el.open) return;
+      box.innerHTML = `<div class="sub">Laden...</div>`;
+      try {
+        const r = await this._hass.callWS({ type: "btechnics_vigi/share/register", ...(sid ? { share_id: sid } : {}) });
+        box.innerHTML = (r.register.map((x) => `<div class="sub">${esc(this._when(x.ts))} <b>${esc(x.who)}</b>, ${esc(x.what)}${x.n ? ` (${x.n})` : ""}${!sid && x.title ? `, ${esc(x.title)}` : ""}</div>`).join("") || `<div class="sub">Nog niets.</div>`)
+          + `<div class="sub">${r.total > r.register.length ? `De laatste ${r.register.length} van ${r.total} regels. ` : ""}Regels blijven een jaar bewaard.</div>`;
+      } catch (e) { box.innerHTML = `<div class="err">Logboek laden mislukt: ${esc(e.message || e.code)}</div>`; }
+    });
   }
 
   _dayOf(sec) { const p = tzParts(sec * 1000, this._tz); return `${p.y}${pad(p.mo)}${pad(p.d)}`; }
@@ -511,6 +529,7 @@ class BtechnicsVigiCard extends HTMLElement {
         <div class="drow">${s.open ? `${v.wa && this._wa && (v.sent || v.device || v.revoked) ? `<button class="nav" data-act="send">Nieuwe link via WhatsApp</button>` : ""}<button class="nav" data-act="renew">Nieuwe link${v.wa ? " om te kopiëren" : ""}</button>${v.revoked ? "" : `<button class="nav" data-act="revoke">Toegang stoppen</button>`}` : ""}</div>
         ${v.log.length ? `<details><summary>Logboek</summary>${v.log.slice(-40).reverse().map((l) => `<div class="sub">${esc(this._when(l[0]))} ${esc(l[1])}</div>`).join("")}</details>` : ""}</div>`).join("")}</div>
       ${s.open ? `<form class="drow" id="dadd">${extra.length ? `<select name="contact" aria-label="Extra kijker uit je lijst"><option value="">Kies uit je lijst of typ een naam</option>${extra.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>` : ""}<input name="name" maxlength="60" placeholder="Naam van een extra kijker" aria-label="Naam van een extra kijker"><button class="nav" type="submit">Toevoegen</button></form>` : ""}
+      <details id="dreg"><summary>Logboek van dit dossier</summary><div class="rlist"></div></details>
       <div class="err" id="doerr" role="alert"></div>
       <div class="drow dend">${s.open ? `<button class="nav" data-s="close">Dossier stoppen</button>` : `<button class="nav" data-s="delete">Verslag verwijderen</button>`}</div>`;
     const $ = (q) => body.querySelector(q);
@@ -523,6 +542,7 @@ class BtechnicsVigiCard extends HTMLElement {
       } catch (e) { const er = this.shadowRoot.getElementById("doerr"); if (er) er.textContent = e.message || e.code; }
     };
     $("#dback").addEventListener("click", () => { this._dosId = null; this._keepDos(); this._loadDos(); });
+    this._bindReg(body, s.id);
     if ($("#dagain")) $("#dagain").addEventListener("click", () => act("restart"));
     if ($("#dadd")) $("#dadd").addEventListener("submit", (e) => { e.preventDefault(); const t = e.target, c = t.contact && t.contact.value; act("add", c ? { contact: c } : { name: t.name.value }); });
     if ($("#dwa")) {
@@ -1426,6 +1446,7 @@ h3 { margin:0; font-size:1.15rem; } h4 { margin:18px 0 8px; font-size:1rem; }
 .dhead, .drow, .vtop { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; } .dhead { justify-content:space-between; margin-bottom:12px; }
 .dform .nav { min-height:40px; }
 .prim { border:none; border-radius:8px; min-height:40px; padding:0 16px; cursor:pointer; background:var(--primary-color); color:var(--text-primary-color, #fff); } .prim:disabled { opacity:.5; }
+#dreg { margin-top:12px; } #dreg summary { cursor:pointer; padding:11px 0; min-height:18px; } .rlist { display:grid; gap:6px; overflow-wrap:anywhere; }
 .dlist, .vlist, .mlist { display:grid; gap:8px; } .mlist { grid-template-columns:repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .ditem { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; text-align:left; background:none; border:1px solid var(--divider-color); border-radius:10px; padding:10px 12px; cursor:pointer; }
 .ditem .sub:first-of-type { grid-column:1; } .ditem .dst { grid-column:2; grid-row:1; }
