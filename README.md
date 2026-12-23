@@ -34,6 +34,8 @@ Een tijdsvenster laten bekijken door mensen zonder account, bijvoorbeeld om een 
 4. De kijker zoekt in de foto's, met zijn naam erin gebrand, en duidt het moment aan. Er is geen download en geen video. Een schermopname kan niet belet worden.
 5. Bij stoppen of vervallen worden de foto's gewist. Het verslag (wie keek, wat werd aangeduid) blijft 90 dagen.
 
+Schijfruimte: de foto's van alle dossiers samen nemen maximaal 3 GB in en er blijft altijd 5 GB vrij op Home Assistant. Past een nieuw dossier daar niet in, dan wordt het geweigerd. De foto's staan in de tijdelijke map van Home Assistant, dus niet in de back-ups, en worden gewist als het dossier gestopt wordt of vervalt.
+
 Berichten via WhatsApp (v0.9.0): in de Kijkerslijst bewaar je namen en gsm-nummers. Is er een WhatsApp Gateway met de dienst whatsapp.send_message, dan verstuur je de persoonlijke links met een knop. De code zit er niet bij: de kijker vraagt hem op bij het openen, hij komt op het nummer uit de lijst en werkt 10 minuten. Zonder gateway kopieer je link en code zelf. Bij het sluiten van een dossier wordt het nummer daar gewist, in de lijst blijft het tot je het verwijdert.
 
 Camerawet art. 9: enkel personen onder het gezag van de verantwoordelijke mogen de beelden zien, met discretieplicht.

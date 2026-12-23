@@ -17,6 +17,7 @@ import asyncio
 import hashlib
 import io
 import logging
+import os
 import re
 import secrets
 import shutil
@@ -32,7 +33,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .api import VigiError
-from .clips import _BUSY_RE, MIN_FREE_BYTES, _mask, split_pieces
+from .clips import _BUSY_RE, _mask, split_pieces
 from .const import DOMAIN
 from .messages import MessageError, Messenger
 
@@ -45,6 +46,8 @@ MAX_WINDOW_S = 12 * 3600
 MAX_CAMERA_S = 24 * 3600           # venster maal aantal camera's
 MAX_AGE_S = 31 * 86400
 MAX_BYTES = 3_000_000_000          # alle dossiers samen
+MIN_FREE = 5_000_000_000           # zoveel blijft er altijd vrij op de schijf van Home Assistant
+PHOTO_BYTES = 150_000              # ruime schatting per foto, om vooraf te weigeren
 GAP_S = 20                         # stopt een deel zoveel te vroeg, dan is de stroom onderbroken: opnieuw ophalen
 KEEP_CLOSED_S = 90 * 86400         # verslag (wie keek, aanduidingen) na het sluiten, zonder beelden
 MAX_VIEWERS = 25
@@ -113,6 +116,10 @@ def watermark(path: Path, text: str) -> bytes:
 class _Job:
     """Plaats op de recorder vragen met de laagste voorrang (na bekijken en vooraf ophalen)."""
     prio = 2
+
+
+def _gb(n: float) -> str:
+    return f"{n / 1e9:.1f}".replace(".", ",")
 
 
 class ShareManager:
@@ -222,6 +229,7 @@ class ShareManager:
             raise ShareError("Vul minstens een kijker in.")
         if len(names) > MAX_VIEWERS:
             raise ShareError(f"Maximaal {MAX_VIEWERS} kijkers per dossier.")
+        await self._check_room((end - start) * len(chans))
         sid = secrets.token_hex(6)
         share = {"id": sid, "title": title, "reason": reason, "start": int(start), "end": int(end),
                  "channels": [{"channel": c["channel"], "name": c["name"]} for c in chans],
@@ -239,6 +247,17 @@ class ShareManager:
         self.note(share["created_by"], "dossier gemaakt", share)
         self._start_prep(share)
         return share, keys
+
+    async def _check_room(self, seconds: int) -> None:
+        """Vooraf weigeren als het niet past, ook rekening houdend met dossiers die nog klaargezet worden."""
+        busy = sum((p.get("total", 0) - p.get("done", 0) - p.get("failed", 0)) * PIECE_S
+                   for p in self.prep.values() if p.get("state") == "bezig")
+        need = (seconds + busy) / STEP_S * PHOTO_BYTES
+        free, used = await self.hass.async_add_executor_job(self.usage)
+        if need > free - MIN_FREE:
+            raise ShareError(f"Te weinig vrije schijfruimte op Home Assistant: dit dossier vraagt tot {_gb(need)} GB en er moet {_gb(MIN_FREE)} GB vrij blijven. Nu is {_gb(free)} GB vrij.")
+        if need > MAX_BYTES - used:
+            raise ShareError(f"Alle dossiers samen mogen {_gb(MAX_BYTES)} GB innemen. In gebruik is {_gb(used)} GB, dit dossier vraagt tot {_gb(need)} GB. Stop eerst een ouder dossier of kies een korter venster.")
 
     def _contact(self, cid: str) -> dict:
         try:
@@ -716,14 +735,24 @@ class ShareManager:
                 p["failed"] += 1
                 p["error"] = f"{p['failed']} van {p['total']} delen lukten niet of zijn onvolledig"
 
+    def usage(self) -> tuple[int, int]:
+        """Vrij op de schijf en echt ingenomen door alle dossiers samen (ook tijdelijke bestanden), in bytes."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        used = 0
+        for root, _dirs, files in os.walk(self.folder):
+            for f in files:
+                try:
+                    used += os.stat(os.path.join(root, f)).st_size
+                except OSError:      # intussen verplaatst of gewist
+                    pass
+        return shutil.disk_usage(self.folder).free, used
+
     def _size_left(self) -> int:
         try:
-            self.folder.mkdir(parents=True, exist_ok=True)
-            free = shutil.disk_usage(self.folder).free - MIN_FREE_BYTES
+            free, used = self.usage()
         except OSError:
             return 0
-        used = sum(len(x) for f in list(self.frames.values()) for x in list(f.values())) * 150_000   # ruim gerekend
-        return min(free, MAX_BYTES - used)
+        return min(free - MIN_FREE, MAX_BYTES - used)
 
     async def _extract(self, sid: str, item: tuple[int, int, int]) -> tuple[str, str]:
         """Een deel ophalen en foto's bewaren: ok, weg (plaats afgestaan), kort (stroom brak af, foto's tot daar) of fout."""

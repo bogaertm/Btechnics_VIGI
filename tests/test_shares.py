@@ -444,3 +444,24 @@ async def test_opname_bekeken_komt_in_register(hass, coord, hass_admin_user):
     coord.clips.clips.pop("c1")
     r = coord.shares.register[-1]
     assert r["who"] == hass_admin_user.name and r["what"].startswith("opname bekeken: Toog") and r["share"] is None
+
+
+async def test_schijf_loopt_niet_vol(hass, coord, hass_admin_user, monkeypatch):
+    m, now, gb = coord.shares, int(time.time()), 10**9
+    k = dict(title="T", reason="reden", channels=[1], start=now - 3700, end=now - 100, hint=None, hours=24, viewers=["Een"])
+    for free, used, fout in ((5.05 * gb, 0, "schijfruimte"), (40 * gb, 2.95 * gb, "Alle dossiers samen")):
+        monkeypatch.setattr(m, "usage", lambda f=free, u=used: (f, u))
+        with pytest.raises(sh.ShareError, match=fout):
+            await m.create(hass_admin_user, **k)
+        assert not m.shares and m._size_left() < 0.1 * gb
+    # ook wat nog klaargezet wordt telt mee
+    monkeypatch.setattr(m, "usage", lambda: (40 * gb, 2.8 * gb))
+    m.prep["ander"] = {"state": "bezig", "total": 60, "done": 0, "failed": 0}
+    with pytest.raises(sh.ShareError, match="Alle dossiers samen"):
+        await m.create(hass_admin_user, **k)
+    m.prep.clear()
+    monkeypatch.undo()
+    # echt gemeten: bytes in de map, en niets meer na het stoppen
+    (m.folder / "x" / "1").mkdir(parents=True)
+    (m.folder / "x" / "1" / "5.jpg").write_bytes(b"0" * 1234)
+    assert m.usage()[1] == 1234

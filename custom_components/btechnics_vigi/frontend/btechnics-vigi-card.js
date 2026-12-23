@@ -363,7 +363,7 @@ class BtechnicsVigiCard extends HTMLElement {
   async _loadDos() {
     try {
       const r = await this._hass.callWS({ type: "btechnics_vigi/share/list" });
-      this._dos = r.shares; this._dosBase = r.base; this._wa = r.wa; this._intro = this._intro || r.intro; this._contacts = r.contacts || []; this._dosErr = null;
+      this._dos = r.shares; this._dosBase = r.base; this._wa = r.wa; this._disk = r.disk; this._intro = this._intro || r.intro; this._contacts = r.contacts || []; this._dosErr = null;
     } catch (e) { this._dosErr = e.message || e.code; }
     if (this._tab === "dos") this._drawDos();
   }
@@ -382,6 +382,7 @@ class BtechnicsVigiCard extends HTMLElement {
         <span class="sub">${esc(this._dosWin(s))}</span><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span>
         <span class="sub">${s.viewers.length} ${s.viewers.length === 1 ? "kijker" : "kijkers"}, ${s.moments.length} ${s.moments.length === 1 ? "aanduiding" : "aanduidingen"}</span></button>`).join("")
         || `<div class="empty">Nog geen dossiers.</div>`}</div>
+      ${this._disk ? `<div class="sub" id="ddisk">Schijf: dossiers nemen ${(this._disk.used / 1e6).toFixed(0)} MB in, ${(this._disk.free / 1e9).toFixed(1).replace(".", ",")} GB is vrij. Samen maximaal 3 GB, en er blijft altijd 5 GB vrij. Na stoppen of vervallen worden de foto's gewist.</div>` : ""}
       <details id="dreg"><summary>Logboek van alle raadplegingen</summary><div class="rlist"></div></details>`;
     this._bindReg(body);
     body.querySelector("#dlijst").addEventListener("click", () => { this._dosList = true; this._drawDos(); });

@@ -385,6 +385,7 @@ async def ws_share_list(hass, connection, msg):
         return
     items = sorted(c.shares.shares.values(), key=lambda s: -s["created"])
     connection.send_result(msg["id"], {"shares": [c.shares.admin_view(s) for s in items], "base": _kijk_base(hass),
+                                       "disk": dict(zip(("free", "used"), await hass.async_add_executor_job(c.shares.usage))),
                                        "wa": c.shares.messenger.ready, "intro": INTRO, "contacts": c.shares.messenger.contacts})
 
 
