@@ -32,7 +32,9 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CAMERA, Platform.BINARY_SENSOR]
 CARDS_URL = "/btechnics_vigi_static"
 CLIPS_BASE = Path(tempfile.gettempdir()) / "btechnics_vigi_clips"
-SHARES_BASE = Path(tempfile.gettempdir()) / "btechnics_vigi_dossiers"
+# Dossiers op de schijf: /tmp is bij Home Assistant OS werkgeheugen (gemeten 23/12/2026: 2 GB) en leeg na een herstart.
+# .cache staat op de lijst die HA en de Supervisor overslaan bij een back-up.
+SHARES_DIR = ".cache/btechnics_vigi_dossiers"
 CARDS_FILE = "btechnics-vigi-card.js"
 _CARDS_KEY = f"{DOMAIN}_cards"
 _NAME_RE = re.compile(r"[\x00-\x1f<>]")
@@ -92,7 +94,7 @@ class VigiCoordinator(DataUpdateCoordinator[list[dict]]):
         self.snapshots = SnapshotCache(client)
         self.live = LiveManager(hass, client)
         self.events = EventHub(hass, self)
-        self.shares = ShareManager(hass, self, SHARES_BASE / entry.entry_id)
+        self.shares = ShareManager(hass, self, Path(hass.config.path(SHARES_DIR)) / entry.entry_id)
         self.clips._slots.on_pressure = self.shares.pressure  # noqa: SLF001
         self.events_enabled = entry.options.get(CONF_EVENTS, True)
         # eigen cameranamen per kanaal (vraag Matthias 23/12/2026): de recorder geeft vaak enkel het model door.
@@ -203,3 +205,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coord.clips.stop_all()
         await coord.events.async_save_now()
     return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Integratie verwijderd: geen beelden achterlaten op de schijf."""
+    import shutil  # noqa: PLC0415
+    await hass.async_add_executor_job(shutil.rmtree, str(Path(hass.config.path(SHARES_DIR)) / entry.entry_id), True)

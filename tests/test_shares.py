@@ -29,7 +29,7 @@ async def coord(hass, tmp_path, monkeypatch):
     run.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
     os.chmod(run, 0o755)
     monkeypatch.setattr(ClipManager, "_binary", lambda self: str(run))
-    monkeypatch.setattr("custom_components.btechnics_vigi.SHARES_BASE", tmp_path / "dossiers")
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path / "config"))
 
     async def devices(self):
         return [{"channel": 1, "name": "Toog", "alias": None, "online": True, "ip": "x", "mac": "y"},
@@ -465,3 +465,16 @@ async def test_schijf_loopt_niet_vol(hass, coord, hass_admin_user, monkeypatch):
     (m.folder / "x" / "1").mkdir(parents=True)
     (m.folder / "x" / "1" / "5.jpg").write_bytes(b"0" * 1234)
     assert m.usage()[1] == 1234
+
+
+async def test_foto_s_op_schijf_buiten_de_back_up(hass, coord, hass_admin_user):
+    """/tmp is werkgeheugen bij HA OS: de foto's horen op de schijf, maar niet in de back-up."""
+    from pathlib import PurePath
+
+    from homeassistant.components.backup.const import EXCLUDE_FROM_BACKUP
+    rel = coord.shares.folder.relative_to(hass.config.config_dir)
+    assert any(PurePath(*rel.parts[:2]).full_match(x) for x in EXCLUDE_FROM_BACKUP)
+    coord.shares.folder.mkdir(parents=True)
+    (coord.shares.folder / "x.jpg").write_bytes(b"1")
+    await hass.config_entries.async_remove(coord.entry.entry_id)
+    assert not coord.shares.folder.exists()

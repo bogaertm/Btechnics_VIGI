@@ -9,7 +9,7 @@ Opzet:
 - de naam van de kijker wordt in elke foto gebrand. Een schermopname beletten kan niet, terugvinden wel.
 Camerawet art. 9: enkel personen onder het gezag van de verantwoordelijke, met discretieplicht (bevestigen voor het
 eerste beeld). Art. 6: beelden zonder bewijswaarde max. 1 maand, dus een venster gaat niet verder terug.
-De foto's staan in een tijdelijke map (niet in de back-ups) en gaan weg bij stoppen of vervallen.
+De foto's staan op de schijf in .cache (niet in de back-ups) en gaan weg bij stoppen of vervallen.
 """
 from __future__ import annotations
 
