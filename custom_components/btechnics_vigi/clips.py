@@ -21,7 +21,8 @@ from pathlib import Path
 
 from homeassistant.core import HomeAssistant
 
-from .api import VigiClient
+from .api import VigiClient, oldest
+from .const import TOO_OLD
 
 _LOGGER = logging.getLogger(__name__)
 MAX_CLIP_S = 15 * 60          # venster per keer (ongeveer 5 min binnenhalen met 3 delen)
@@ -165,6 +166,8 @@ class ClipManager:
         end = min(end, start + MAX_CLIP_S, int(time.time()) - 5)
         if end <= start:
             raise ValueError("geen opname in dit venster")
+        if start < oldest():
+            raise ValueError(TOO_OLD)
         if not prefetch:
             # nieuw venster om te bekijken: wat deze gebruiker nog aan het binnenhalen was, is niet meer nodig
             # (review: oude vensters hielden de plaatsen bezet, het nieuwe kwam pas na 3 tot 4 min)

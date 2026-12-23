@@ -10,8 +10,8 @@ const ctx = { HTMLElement, window: {}, document: { querySelectorAll: () => [] },
   setTimeout: () => 0, setInterval: () => 0, clearInterval() {}, Intl, Date, Math, console, IntersectionObserver: class {}, URL };
 ctx.window = ctx; ctx.window.addEventListener = () => {};
 vm.createContext(ctx);
-vm.runInContext(src + "\n;globalThis.__t = { dayStart, addDays, localToEpoch, BtechnicsVigiCard };", ctx);
-const { dayStart, addDays, BtechnicsVigiCard } = ctx.__t;
+vm.runInContext(src + "\n;globalThis.__t = { dayStart, addDays, localToEpoch, oldestStr, BtechnicsVigiCard };", ctx);
+const { dayStart, addDays, oldestStr, BtechnicsVigiCard } = ctx.__t;
 let ok = 0;
 const tz = "Europe/Brussels";
 // gewone dag: 30/10/2026 00:00 CET = 29/10 23:00 UTC
@@ -21,6 +21,11 @@ assert.equal(dayStart("20261026", tz) - dayStart("20261025", tz), 25 * 3600); ok
 // zomertijd 29/03/2026: dag van 23 uur
 assert.equal(dayStart("20260330", tz) - dayStart("20260329", tz), 23 * 3600); ok++;
 assert.equal(addDays("20261231", 1), "20270101"); ok++;
+// hoogstens 30 dagen terug
+const nu = Date.now;
+Date.now = () => Date.UTC(2026, 11, 23, 22, 30);
+assert.equal(oldestStr(tz), "20261123"); ok++;
+Date.now = nu;
 // uren van de kaart op 25/10: 25 uren, uur 3 (index 3) begint om 02u00 CET
 const c = new BtechnicsVigiCard();
 c._hass = { config: { time_zone: tz } };

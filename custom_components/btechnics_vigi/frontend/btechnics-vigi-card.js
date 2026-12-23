@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.9.1";
+const VIGI_VERSION = "0.9.2";
 
 // Oude video's echt loslaten: een verwijderde <video> met src blijft anders het bestand verder binnenhalen
 // en neemt bandbreedte van het volgende venster (test 30/10/2026: volgend bestand pas na 90 s geladen).
@@ -43,6 +43,8 @@ function addDays(day, n) {
   return `${t.getUTCFullYear()}${pad(t.getUTCMonth() + 1)}${pad(t.getUTCDate())}`;
 }
 function todayStr(tz) { const p = tzParts(Date.now(), tz); return `${p.y}${pad(p.mo)}${pad(p.d)}`; }
+// niemand kan verder terug dan 30 dagen; de server weigert het ook (Matthias 23/12/2026)
+function oldestStr(tz) { const p = tzParts(Date.now() - 30 * 86400000 + 900000, tz); return `${p.y}${pad(p.mo)}${pad(p.d)}`; }
 function hms(sec, tz) { const p = tzParts(sec * 1000, tz); return `${pad(p.h)}u${pad(p.mi)}m${pad(p.s)}`; }
 function hm(sec, tz) { const p = tzParts(sec * 1000, tz); return `${pad(p.h)}u${pad(p.mi)}`; }
 function dayLabel(day, long) {
@@ -422,7 +424,7 @@ class BtechnicsVigiCard extends HTMLElement {
       <div class="dhead"><h3>Nieuw dossier</h3></div>
       <label>Titel, zichtbaar voor de kijkers<input name="title" maxlength="80" required placeholder="Bijvoorbeeld: diefstal aan de toog"></label>
       <label>Reden, enkel voor jou en voor het register<textarea name="reason" maxlength="300" minlength="5" required></textarea></label>
-      <div class="dcols"><label>Dag<input type="date" name="day" value="${iso}" max="${todayStr(this._tz).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")}" required></label>
+      <div class="dcols"><label>Dag<input type="date" name="day" value="${iso}" min="${oldestStr(this._tz).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")}" max="${todayStr(this._tz).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")}" required></label>
         <label>Van<input type="time" name="from" value="23:00" required></label><label>Tot<input type="time" name="to" value="03:00" required></label>
         <label>Vermoedelijk uur<input type="time" name="hint"></label></div>
       <div class="sub" id="dwin"></div>
@@ -684,7 +686,7 @@ class BtechnicsVigiCard extends HTMLElement {
     if (!el) return;
     const { y, m } = this._cal;
     const days = this._days[this._sel.channel] || null;
-    const today = todayStr(this._tz);
+    const today = todayStr(this._tz), oldest = oldestStr(this._tz);
     const first = new Date(Date.UTC(y, m - 1, 1));
     const lead = (first.getUTCDay() + 6) % 7;
     const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -693,11 +695,12 @@ class BtechnicsVigiCard extends HTMLElement {
     for (let d = 1; d <= n; d++) {
       const key = `${y}${pad(m)}${pad(d)}`;
       const has = days && days.has(key);
-      const fut = key > today;
+      const fut = key > today || key < oldest;
       cells += `<button class="cd ${has ? "has" : ""} ${key === this._sel.day ? "sel" : ""} ${key === today ? "today" : ""}" data-d="${key}" ${fut ? "disabled" : ""}>${d}${has ? "<i></i>" : ""}</button>`;
     }
+    const canPrev = `${y}${pad(m)}` > oldest.slice(0, 6);
     const canNext = `${y}${pad(m)}` < today.slice(0, 6);
-    el.innerHTML = `<div class="calhead"><button class="nav" id="cprev" title="Vorige maand">‹</button><b>${MAAND[m - 1]} ${y}</b>
+    el.innerHTML = `<div class="calhead"><button class="nav" id="cprev" title="Vorige maand" ${canPrev ? "" : "disabled"}>‹</button><b>${MAAND[m - 1]} ${y}</b>
       <button class="nav" id="cnext" title="Volgende maand" ${canNext ? "" : "disabled"}>›</button></div>
       <div class="calgrid">${DAG.map((d) => `<span class="dn">${d}</span>`).join("")}${cells}</div>
       <div class="calfoot"><span><i class="lg"></i> opnames</span><button class="link" id="ctoday">Vandaag</button></div>`;
@@ -729,7 +732,7 @@ class BtechnicsVigiCard extends HTMLElement {
     this._daysDone = this._daysDone || new Set();
     if (this._daysDone.has(key)) { this._drawRange(); return; }
     const req = (this._daysReq = (this._daysReq || 0) + 1);
-    // deze maand en 2 maanden ervoor in een aanvraag (de recorder bewaart ca. 6 weken)
+    // deze maand en 2 maanden ervoor in een aanvraag (de server geeft hoogstens 30 dagen)
     let sy = y, sm = m - 2; if (sm < 1) { sm += 12; sy--; }
     try {
       const r = await this._hass.callWS({ type: "btechnics_vigi/record/days", channel: ch, start: `${sy}${pad(sm)}`, end: `${y}${pad(m)}` });

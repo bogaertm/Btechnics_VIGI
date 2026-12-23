@@ -20,6 +20,10 @@ Namen van de camera's (v0.8.0)
 
 De recorder geeft vaak enkel het model van een camera door. In de kaart, tabblad Live, geef je met Camera's een naam geven elke camera een eigen naam. Die komt terug in de kaart, de opnames en downloads, de dossiers, bij de kijkers, in het logboek en in de sensoren. Een leeg veld toont opnieuw de naam van de recorder. Het kanaalnummer blijft de vaste verwijzing.
 
+Hoogstens 30 dagen terug (v0.9.2)
+
+Niemand kan beelden bekijken, downloaden of delen die ouder zijn dan 30 dagen, ook een beheerder niet. Home Assistant weigert ze zelf, de kalender toont ze niet en een dossier vervalt zodra het oudste beeld 30 dagen oud is. De recorder zelf wist zijn opnames pas wanneer hij ze overschrijft: deze grens verwijdert daar niets.
+
 Logboek van raadplegingen
 
 Onderaan het tabblad Dossiers en in elk dossier staat wie wat deed: dossier gemaakt, geopend, foto's bekeken door een beheerder (met het aantal), links vernieuwd, gestopt of verwijderd, en elke opname die bekeken of gedownload werd. De regels blijven een jaar bewaard, ook als het dossier zelf al weg is. Enkel beheerders zien het logboek.
@@ -28,7 +32,7 @@ Dossiers (v0.7.0)
 
 Een tijdsvenster laten bekijken door mensen zonder account, bijvoorbeeld om een feit op te helderen. In de kaart, tabblad Dossiers:
 
-1. Kies camera's, dag, venster (max. 12 uur, niet ouder dan een maand), reden en kijkers.
+1. Kies camera's, dag, venster (max. 12 uur, niet ouder dan 30 dagen), reden en kijkers.
 2. Home Assistant maakt om de 5 à 6 seconden een foto van de opname. Wie zelf opnames bekijkt krijgt voorrang op de recorder.
 3. Elke kijker krijgt een eigen link en een code. De link hangt daarna vast aan dat toestel en vervalt vanzelf.
 4. De kijker zoekt in de foto's, met zijn naam erin gebrand, en duidt het moment aan. Er is geen download en geen video. Een schermopname kan niet belet worden.

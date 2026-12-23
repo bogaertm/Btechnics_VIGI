@@ -8,7 +8,8 @@ Opzet:
   Link en code worden enkel als hash bewaard. Na de juiste code hangt de link vast aan dat toestel;
 - de naam van de kijker wordt in elke foto gebrand. Een schermopname beletten kan niet, terugvinden wel.
 Camerawet art. 9: enkel personen onder het gezag van de verantwoordelijke, met discretieplicht (bevestigen voor het
-eerste beeld). Art. 6: beelden zonder bewijswaarde max. 1 maand, dus een venster gaat niet verder terug.
+eerste beeld). Art. 6: beelden zonder bewijswaarde max. 1 maand, dus een venster gaat niet verder terug
+dan 30 dagen en een dossier vervalt zodra het oudste beeld 30 dagen oud is.
 De foto's staan op de schijf in .cache (niet in de back-ups) en gaan weg bij stoppen of vervallen.
 """
 from __future__ import annotations
@@ -34,7 +35,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import VigiError
 from .clips import _BUSY_RE, _mask, split_pieces
-from .const import DOMAIN
+from .const import DOMAIN, MAX_AGE_S, TOO_OLD
 from .messages import MessageError, Messenger
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,7 +45,6 @@ PIECE_S = 120
 WORKERS = 3
 MAX_WINDOW_S = 12 * 3600
 MAX_CAMERA_S = 24 * 3600           # venster maal aantal camera's
-MAX_AGE_S = 31 * 86400
 MAX_BYTES = 3_000_000_000          # alle dossiers samen
 MIN_FREE = 5_000_000_000           # zoveel blijft er altijd vrij op de schijf van Home Assistant
 PHOTO_BYTES = 150_000              # ruime schatting per foto, om vooraf te weigeren
@@ -147,6 +147,8 @@ class ShareManager:
         self.shares = (await self._store.async_load() or {}).get("shares", {})
         await self.messenger.async_load()
         self.register = (await self._reg_store.async_load() or {}).get("register", [])
+        for s in self.open_shares():   # dossiers van voor 0.9.2
+            s["expires"] = min(s["expires"], s["start"] + MAX_AGE_S)
         self._loaded = True
         await self._tick()
         for s in self.open_shares():
@@ -224,7 +226,9 @@ class ShareManager:
         if end - start > MAX_WINDOW_S or (end - start) * len(chans) > MAX_CAMERA_S:
             raise ShareError("Te groot: maximaal 12 uur, en 24 uur beeld voor alle camera's samen.")
         if start < now - MAX_AGE_S:
-            raise ShareError("Beelden ouder dan een maand kunnen niet gedeeld worden (camerawet art. 6).")
+            raise ShareError(TOO_OLD)
+        if start + MAX_AGE_S - now < 3600:
+            raise ShareError("Deze beelden zijn bijna 30 dagen oud en vervallen binnen het uur.")
         if not names:
             raise ShareError("Vul minstens een kijker in.")
         if len(names) > MAX_VIEWERS:
@@ -234,7 +238,7 @@ class ShareManager:
         share = {"id": sid, "title": title, "reason": reason, "start": int(start), "end": int(end),
                  "channels": [{"channel": c["channel"], "name": c["name"]} for c in chans],
                  "hint": int(hint) if hint and start <= hint <= end else None, "created": now,
-                 "created_by": user.name or user.id, "expires": now + max(1, min(hours, 14 * 24)) * 3600,
+                 "created_by": user.name or user.id, "expires": min(now + max(1, min(hours, 14 * 24)) * 3600, int(start) + MAX_AGE_S),
                  "state": "open", "viewers": [], "moments": []}
         keys = []
         for n in names:

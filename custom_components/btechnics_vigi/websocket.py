@@ -282,7 +282,11 @@ async def ws_replay_probe(hass, connection, msg):
     c = _admin_coord(hass, connection, msg)
     if not c:
         return
-    url = c.client.replay_url(msg["channel"], msg["start"], msg["end"])
+    try:
+        url = c.client.replay_url(msg["channel"], msg["start"], msg["end"])
+    except VigiError as e:
+        connection.send_error(msg["id"], "vigi_error", str(e))
+        return
     sec = msg["seconds"]
     heads = {"rtsp": None, "scale2": {"Scale": "2.0"}, "scale4": {"Scale": "4.0"}, "scale8": {"Scale": "8.0"},
              "speed4": {"Speed": "4.0"}, "speed8": {"Speed": "8.0"}, "ratecontrol": {"Rate-Control": "no"}}

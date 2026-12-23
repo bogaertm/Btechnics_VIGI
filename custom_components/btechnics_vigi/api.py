@@ -17,7 +17,20 @@ from urllib.parse import quote, unquote
 
 import aiohttp
 
-from .const import OPENAPI_PORT, REPLAY_STREAM, RTSP_PORT
+from homeassistant.util import dt as dt_util
+
+from .const import MAX_AGE_S, OPENAPI_PORT, REPLAY_STREAM, RTSP_PORT, TOO_OLD
+
+EDGE_S = 900   # het oudste stuk op de tijdlijn begint een kwartier later, anders vervalt het tijdens het openen
+
+
+def oldest() -> float:
+    """Oudste tijdstip dat nog bekeken mag worden."""
+    return time.time() - MAX_AGE_S
+
+
+def _oldest_day() -> str:
+    return datetime.fromtimestamp(oldest() + EDGE_S, dt_util.get_default_time_zone()).strftime("%Y%m%d")
 
 
 class VigiError(Exception):
@@ -213,7 +226,8 @@ class VigiClient:
         """Dagen met opnames (YYYYMMDD) tussen maand start en end (YYYYMM)."""
         d = await self.request("GET", "/openapi/record/days",
                                params={"channel": channel, "start": start, "end": end})
-        return [x["day"] for x in d.get("days", []) if x.get("day")]
+        first = _oldest_day()
+        return [x["day"] for x in d.get("days", []) if x.get("day") and x["day"] >= first]
 
     # Zoekprocessen: de recorder kent er maximaal 4 per keer (foutcode -71101, API-document bijlage I).
     # Daarom een proces aanvragen en hergebruiken, en zoekopdrachten na elkaar uitvoeren.
@@ -246,13 +260,19 @@ class VigiClient:
         raise VigiError("zoeken duurt te lang")
 
     async def record_search(self, channel: int, day: str, page: int = 100, limit: int = 5000) -> list[dict]:
-        """Opnamestukken van een dag (YYYYMMDD) als {start, end} epoch, opeenvolgende stukken samengevoegd."""
+        """Opnamestukken van een dag (YYYYMMDD) als {start, end} epoch, opeenvolgende stukken samengevoegd.
+        Wat ouder is dan 30 dagen, valt weg."""
+        if day < _oldest_day():
+            return []
         async with self._search_lock:
             for herstart in (1, 2):
                 if self._proc is None:
                     self._proc = await self._free_process()
                 try:
-                    return merge_segments(await self._search(self._proc, channel, day, page, limit))
+                    segs = await self._search(self._proc, channel, day, page, limit)
+                    first = int(oldest()) + EDGE_S
+                    return merge_segments([{"start": max(x["start"], first), "end": x["end"]}
+                                           for x in segs if x["end"] > first])
                 except VigiError as e:
                     if e.code in self.STALE and herstart == 1:
                         self._proc = None
@@ -290,6 +310,9 @@ class VigiClient:
         return self.rtsp_url(f"/live/{channel}/{stream}/avm")
 
     def replay_url(self, channel: int, start: float, end: float, stream: int = REPLAY_STREAM) -> str:
+        """Elke weergave, download en foto loopt hierlangs: ouder dan 30 dagen wordt altijd geweigerd."""
+        if start < oldest():
+            raise VigiError(TOO_OLD)
         return self.rtsp_url(f"/replay/{channel}/{stream}/avm?starttime={utc_stamp(start)}&endtime={utc_stamp(end)}")
 
 

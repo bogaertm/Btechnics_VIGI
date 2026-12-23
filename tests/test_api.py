@@ -2,6 +2,7 @@
 import aiohttp
 import pytest
 
+from custom_components.btechnics_vigi import api
 from custom_components.btechnics_vigi.api import (VigiAuthError, VigiClient, digest_header, merge_segments,
                                                    parse_challenge, utc_stamp)
 from tests.fake_nvr import PASS, USER
@@ -47,7 +48,8 @@ async def test_dagen_en_snapshot(nvr):
         assert (await c.snapshot(1)).startswith(b"\xff\xd8")
 
 
-def test_urls_met_speciale_tekens_in_wachtwoord():
+def test_urls_met_speciale_tekens_in_wachtwoord(monkeypatch):
+    monkeypatch.setattr(api, "oldest", lambda: 0)
     c = VigiClient(None, "192.168.6.80", "homeassistant", "a@b&c:d/e")
     assert c.live_url(3, 2) == "rtsp://homeassistant:a%40b%26c%3Ad%2Fe@192.168.6.80:554/live/3/2/avm"
     assert c.replay_url(1, 1793350000, 1793350060).endswith(
