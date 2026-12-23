@@ -316,3 +316,57 @@ async def test_eigen_cameranamen_overal(hass, coord, hass_ws_client, hass_client
     assert (await zet(4, {"1": ""}))["result"]["channels"][0]["name"] == "Toog"
     hass_admin_user.groups = []
     assert (await zet(5, {"1": "x"}))["error"]["code"] == "unauthorized"
+
+
+async def test_register_van_raadplegingen(hass, coord, hass_ws_client, hass_client, hass_client_no_auth, hass_admin_user, klok):
+    ws = await hass_ws_client(hass)
+    m = coord.shares
+    s, (key,) = await make(coord)
+    sid = s["id"]
+    await ready(coord, sid)
+    http, ts = await hass_client(), m.frames[sid][1][0]
+    url = f"/api/btechnics_vigi/dossier/{sid}/1/"
+    for _ in range(3):
+        assert (await http.get(url + str(ts))).status == 200
+    assert (await http.get(url + "5")).status == 404            # geen beeld gezien, dus geen regel
+    klok.extra = sh.VIEW_GAP_S + 5
+    assert (await http.get(url + str(ts))).status == 200
+    await call(await hass_client_no_auth(), "open", key, {"code": key["code"]})
+
+    async def vraag(i, **msg):
+        await ws.send_json({"id": i, **msg})
+        return await ws.receive_json()
+    act = {"type": f"{DOMAIN}/share/action", "share_id": sid}
+    for i, extra in enumerate(({"action": "add", "name": "Lou"}, {"action": "renew", "viewer": key["viewer"]},
+                               {"action": "revoke", "viewer": key["viewer"]}, {"action": "delete"}), 1):
+        assert (await vraag(i, **act, **extra))["success"]
+    assert sid not in m.shares
+    rows = (await vraag(9, type=f"{DOMAIN}/share/register", share_id=sid))["result"]["register"]
+    ik = hass_admin_user.name
+    assert [(r["who"], r["what"], r.get("n")) for r in reversed(rows)] == [
+        ("Matthias", "dossier gemaakt", None), (ik, "foto's bekeken als beheerder", 3), (ik, "foto's bekeken als beheerder", 1),
+        ("Sam", "dossier geopend als kijker", None), (ik, "kijker Lou toegevoegd", None), (ik, "nieuwe link voor Sam", None),
+        (ik, "toegang gestopt voor Sam", None), (ik, "dossier gestopt, foto's gewist", None), (ik, "verslag verwijderd", None)]
+    # een andere manager leest hetzelfde register terug: het overleeft een herstart
+    await m.stop_all()
+    nieuw = sh.ShareManager(hass, coord, m.folder)
+    await nieuw.async_load()
+    assert nieuw.register == m.register
+    klok.extra = sh.REGISTER_S + 3600
+    await nieuw._tick()
+    assert nieuw.register == []
+    await nieuw.stop_all()
+    hass_admin_user.groups = []
+    assert (await vraag(10, type=f"{DOMAIN}/share/register"))["error"]["code"] == "unauthorized"
+
+
+async def test_opname_bekeken_komt_in_register(hass, coord, hass_admin_user):
+    from types import SimpleNamespace
+
+    from custom_components.btechnics_vigi.views import _log_download
+    clip = SimpleNamespace(id="c1", start=time.time() - 900, end=time.time() - 600, channel_name="Toog")
+    coord.clips.clips["c1"] = clip
+    _log_download(hass, hass_admin_user, clip, "bekeken")
+    coord.clips.clips.pop("c1")
+    r = coord.shares.register[-1]
+    assert r["who"] == hass_admin_user.name and r["what"].startswith("opname bekeken: Toog") and r["share"] is None

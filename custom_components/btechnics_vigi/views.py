@@ -153,6 +153,8 @@ class ShareAdminPhotoView(HomeAssistantView):
             if s and channel.isdigit() and ts.isdigit():
                 img = await m.photo(s, int(channel), int(ts), None)
                 if img:
+                    user = request["hass_user"]
+                    m.viewed(user.id, user.name or user.id, s)
                     return web.Response(body=img, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
         return web.Response(status=HTTPStatus.NOT_FOUND)
 
@@ -254,6 +256,9 @@ def _log_download(hass: HomeAssistant, user, clip, what: str = "gedownload") -> 
         async_log_entry(hass, "Btechnics VIGI", msg, DOMAIN)
     except Exception:  # noqa: BLE001  logboek niet geladen: dan enkel in het HA-log
         pass
+    for m in _shares(hass):
+        if getattr(m.coord, "clips", None) and m.coord.clips.clips.get(clip.id) is clip:
+            m.note(user.name or user.id, f"opname {what}: {clip.channel_name} {van:%d/%m/%Y %H:%M:%S} tot {tot:%H:%M:%S}")
     import logging  # noqa: PLC0415
     log = logging.getLogger(__name__)
     (log.warning if what == "gedownload" else log.info)("Btechnics VIGI: %s", msg)
