@@ -36,7 +36,7 @@ def async_register_ws(hass: HomeAssistant) -> None:
     hass.data[_REG] = True
     for f in (ws_channels, ws_days, ws_search, ws_replay, ws_replay_stop, ws_live, ws_webrtc, ws_ice, ws_clip_start, ws_clip_status,
               ws_clip_cancel, ws_events, ws_events_status,
-              ws_share_list, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
+              ws_names_set, ws_share_list, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
         websocket_api.async_register_command(hass, f)
 
 
@@ -328,6 +328,22 @@ async def ws_events_status(hass, connection, msg):
     connection.send_result(msg["id"], {"enabled": c.events_enabled, "status": c.events.status,
                                        "received": c.events.received, "stored": len(c.events.events),
                                        "debug": c.events.debug})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/names/set", vol.Optional("entry_id"): str,
+                                  vol.Required("names"): {vol.Coerce(int): str}})
+@websocket_api.async_response
+async def ws_names_set(hass, connection, msg):
+    """Eigen namen voor de camera's, per kanaal."""
+    c = _admin_coord(hass, connection, msg)
+    if not c:
+        return
+    try:
+        await c.async_set_names(msg["names"])
+    except ValueError as e:
+        connection.send_error(msg["id"], "invalid_name", str(e))
+        return
+    connection.send_result(msg["id"], {"channels": c.data or []})
 
 
 def _kijk_base(hass) -> str | None:

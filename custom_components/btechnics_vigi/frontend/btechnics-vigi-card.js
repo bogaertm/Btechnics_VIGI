@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.7.0";
+const VIGI_VERSION = "0.8.0";
 
 // Oude video's echt loslaten: een verwijderde <video> met src blijft anders het bestand verder binnenhalen
 // en neemt bandbreedte van het volgende venster (test 30/10/2026: volgend bestand pas na 90 s geladen).
@@ -159,8 +159,10 @@ class BtechnicsVigiCard extends HTMLElement {
     r.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
       if (this._tab === b.dataset.tab) return;
       this._tab = b.dataset.tab;
+      this._names = false;
       this._stopAll();
       this._shell();
+      this._reloadNames();
     }));
     if (!this._ready) return;
     if (this._tab === "rec" && this._admin) this._renderRec(); else if (this._tab === "dos" && this._admin) this._renderDos(); else this._renderLive();
@@ -168,20 +170,59 @@ class BtechnicsVigiCard extends HTMLElement {
 
   _chName(ch) { const c = (this._channels || []).find((x) => x.channel === ch); return c ? c.name : `Kanaal ${ch}`; }
 
+  // namen die op een ander toestel gewijzigd zijn overnemen bij het wisselen van tabblad
+  async _reloadNames() {
+    try {
+      const r = await this._hass.callWS({ type: "btechnics_vigi/channels" });
+      const key = (l) => (l || []).map((c) => c.channel + c.name).join("|");
+      if (key(r.channels) === key(this._channels) || this._dosNew || this._names) return;
+      this._channels = r.channels;
+      if (this._tab === "live" && this._liveCh != null) return;
+      this._shell();
+    } catch (e) { /* volgende keer */ }
+  }
+
+  /* ---- namen van de camera's (vraag Matthias 23/12/2026) ---- */
+  _renderNames(body) {
+    body.innerHTML = `<form class="dform nform" novalidate><b>Namen van de camera's</b>
+      <div class="sub">Deze namen komen overal terug: hier, bij de opnames, in de dossiers, bij de kijkers en in de sensoren.</div>
+      ${this._channels.map((c) => `<div class="nrow tile" data-ch="${c.channel}"><div class="img"><img alt=""><span class="off"></span></div>
+        <label>Kanaal ${c.channel}, ${esc(c.model || "")}<input name="n${c.channel}" maxlength="40" value="${esc(c.name === c.model ? "" : c.name)}" placeholder="Bijvoorbeeld: café toog"></label></div>`).join("")}
+      <div class="err" id="nerr" role="alert" hidden></div>
+      <div class="drow"><button class="prim" type="submit">Bewaren</button><button class="nav" type="button" id="nweg">Annuleren</button></div></form>`;
+    const f = body.querySelector("form");
+    body.querySelector("#nweg").addEventListener("click", () => { this._names = false; this._renderLive(); });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const b = f.querySelector(".prim"), err = body.querySelector("#nerr"), names = {};
+      for (const c of this._channels) names[c.channel] = f[`n${c.channel}`].value;
+      b.disabled = true; err.hidden = true;
+      try {
+        this._channels = (await this._hass.callWS({ type: "btechnics_vigi/names/set", names })).channels;
+        this._names = false;
+        this._renderLive();
+      } catch (x) { err.textContent = "Bewaren mislukt: " + (x.message || x.code); err.hidden = false; b.disabled = false; }
+    });
+    setTimeout(() => this._refreshSnaps(true), 50);
+  }
+
   /* ================= Live ================= */
   _renderLive() {
     const body = this.shadowRoot.getElementById("body");
     const chs = this._channels || [];
     if (!this._admin) { body.innerHTML = `<div class="empty">De camerabeelden zijn enkel voor de rollen Superadmin en Admin.</div>`; return; }
     if (!chs.length) { body.innerHTML = `<div class="empty">Geen camera's gevonden.</div>`; return; }
+    if (this._names) return this._renderNames(body);
     body.innerHTML = `<div class="grid">${chs.map((c) => `
       <button class="tile ${c.online ? "" : "unavail"}" data-ch="${c.channel}">
         <div class="img"><img alt=""><span class="off">${c.online ? "Laden…" : "Niet bereikbaar"}</span></div>
         <div class="cap"><span class="dot"></span><b>${esc(c.name)}</b><span class="ch">kanaal ${c.channel}</span></div>
       </button>`).join("")}</div>
       <div class="hint">Beelden vernieuwen om de 4 seconden zolang ze zichtbaar zijn. Klik op een camera voor live beeld.</div>
+      <button class="nav" id="nknop">Camera's een naam geven</button>
       <div class="modal" id="modal" hidden><div class="mbox"><div class="mhead"><b id="mtitle"></b><button class="x" id="mclose" title="Sluiten">✕</button></div><div class="vbox" id="mlive"></div></div></div>`;
     body.querySelectorAll(".tile").forEach((t) => t.addEventListener("click", () => this._openLive(+t.dataset.ch)));
+    body.querySelector("#nknop").addEventListener("click", () => { this._names = true; this._renderLive(); });
     body.querySelector("#mclose").addEventListener("click", () => this._closeLive());
     body.querySelector("#modal").addEventListener("click", (ev) => { if (ev.target.id === "modal") this._closeLive(); });
     // enkel zichtbare beelden vernieuwen (audit: belasting Pi en recorder)
@@ -1205,7 +1246,7 @@ class BtechnicsVigiCard extends HTMLElement {
 const HELP = (admin) => `
 <h4>Live</h4>
 <ul><li>De beelden vernieuwen om de 4 seconden. Klik op een camera voor live video (meestal binnen 2 tot 4 seconden).</li>
-<li>Live gebruikt de lage kwaliteit van de camera (substream), zonder geluid.</li></ul>
+<li>Live gebruikt de lage kwaliteit van de camera (substream), zonder geluid.</li>${admin ? "<li>Met Camera's een naam geven kies je zelf hoe elke camera heet. Die naam komt overal terug.</li>" : ""}</ul>
 ${admin ? `<h4>Opnames terugkijken</h4>
 <ul><li>Kies een camera bovenaan en een dag in de kalender. Een oranje puntje betekent dat er opnames zijn.</li>
 <li>De 24 vakjes tonen per uur hoeveel er opgenomen is. Klik op een uur om in te zoomen; het puntje rechtsboven betekent meldingen in dat uur.</li>
@@ -1344,6 +1385,7 @@ h3 { margin:0; font-size:1.15rem; } h4 { margin:18px 0 8px; font-size:1rem; }
 .dform fieldset { border:1px solid var(--divider-color); border-radius:8px; padding:6px 12px; display:flex; flex-wrap:wrap; gap:0 18px; margin:0; }
 .dform .kort { max-width:200px; } .dcols { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:12px; }
 .dform input:not([type=checkbox]), .dform textarea, .dform select, #dadd input { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px 10px; min-height:40px; width:100%; box-sizing:border-box; }
+.nrow { display:grid; grid-template-columns:160px minmax(0, 1fr); gap:14px; align-items:center; cursor:default; padding-right:14px; } @media (max-width:480px) { .nrow { grid-template-columns:110px minmax(0, 1fr); } } #nknop { margin-top:12px; }
 #dadd { margin-top:10px; } #dadd input { width:auto; flex:1 1 200px; max-width:340px; }
 .vw, .mom { border:1px solid var(--divider-color); border-radius:10px; padding:10px 12px; display:grid; gap:6px; } .mom { grid-template-columns:140px minmax(0,1fr); gap:12px; align-items:start; }
 .mimg { position:relative; aspect-ratio:16/9; background:#111; border-radius:6px; overflow:hidden; } .mimg img { width:100%; height:100%; object-fit:cover; display:block; } .mimg img[hidden] { display:none; }

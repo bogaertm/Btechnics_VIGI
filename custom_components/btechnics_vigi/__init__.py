@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import tempfile
 from datetime import timedelta
 from pathlib import Path
@@ -10,7 +11,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import entity_registry as er
@@ -19,7 +22,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import VigiAuthError, VigiClient, VigiError
 from .clips import ClipManager
 from .const import CONF_CAMERA_ENTITIES, CONF_EVENTS, DOMAIN, SCAN_INTERVAL_S
-from .events import EventHub
+from .events import SIGNAL, EventHub
 from .replay import LiveManager, ReplayManager
 from .shares import ShareManager
 from .views import SnapshotCache, async_register_views
@@ -32,6 +35,7 @@ CLIPS_BASE = Path(tempfile.gettempdir()) / "btechnics_vigi_clips"
 SHARES_BASE = Path(tempfile.gettempdir()) / "btechnics_vigi_dossiers"
 CARDS_FILE = "btechnics-vigi-card.js"
 _CARDS_KEY = f"{DOMAIN}_cards"
+_NAME_RE = re.compile(r"[\x00-\x1f<>]")
 
 
 async def _async_register_cards(hass: HomeAssistant) -> None:
@@ -91,10 +95,43 @@ class VigiCoordinator(DataUpdateCoordinator[list[dict]]):
         self.shares = ShareManager(hass, self, SHARES_BASE / entry.entry_id)
         self.clips._slots.on_pressure = self.shares.pressure  # noqa: SLF001
         self.events_enabled = entry.options.get(CONF_EVENTS, True)
+        # eigen cameranamen per kanaal (vraag Matthias 23/12/2026): de recorder geeft vaak enkel het model door.
+        # Het kanaal blijft overal de vaste verwijzing, de naam is enkel om te tonen.
+        self.names: dict[int, str] = {}
+        self._names_store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.namen")
+
+    async def async_load_names(self) -> None:
+        self.names = {int(k): v for k, v in ((await self._names_store.async_load()) or {}).get("names", {}).items()}
+
+    def _named(self, devices: list[dict]) -> list[dict]:
+        out = []
+        for d in devices:
+            model = d.get("model") or d["name"]
+            out.append({**d, "model": model, "name": self.names.get(d["channel"]) or model})
+        return out
+
+    async def async_set_names(self, names: dict[int, str]) -> None:
+        """Namen bewaren en meteen overal tonen; een lege naam brengt de naam van de recorder terug."""
+        new = dict(self.names)
+        for ch, txt in names.items():
+            if not self.channel(ch):
+                raise ValueError(f"Kanaal {ch} bestaat niet.")
+            txt = " ".join(_NAME_RE.sub(" ", txt).split())[:40]
+            new.pop(ch, None)
+            if txt:
+                new[ch] = txt
+        seen = [n.casefold() for n in new.values()]
+        if len(set(seen)) < len(seen):
+            raise ValueError("Geef elke camera een andere naam.")
+        self.names = new
+        await self._names_store.async_save({"names": {str(k): v for k, v in sorted(new.items())}})
+        self.data = self._named(self.data or [])
+        self.async_update_listeners()
+        async_dispatcher_send(self.hass, SIGNAL.format(self.entry.entry_id))     # ook de sensoren van de meldingen
 
     async def _async_update_data(self) -> list[dict]:
         try:
-            return await self.client.devices()
+            return self._named(await self.client.devices())
         except VigiAuthError as e:
             # Audit 30/10/2026: na een wachtwoordwijziging bleef HA elke minuut aanmelden (risico: account geblokkeerd)
             raise ConfigEntryAuthFailed(str(e)) from e
@@ -122,6 +159,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     session = async_get_clientsession(hass, verify_ssl=False)
     client = VigiClient(session, entry.data[CONF_HOST], entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
     coord = VigiCoordinator(hass, entry, client)
+    await coord.async_load_names()
     await coord.async_config_entry_first_refresh()
     await hass.async_add_executor_job(_drop_old_clips, Path(hass.config.path("btechnics_vigi_clips")))
     await coord.events.async_load()

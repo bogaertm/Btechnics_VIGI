@@ -16,6 +16,10 @@ Home Assistant-integratie voor een TP-Link VIGI NVR via de VIGI NVR OpenAPI (v1.
 - Verbinding per kanaal als binary_sensor. Camera-entiteiten optioneel (standaard uit).
 - Tests: `../venv/bin/python -m pytest -q` en `node tests/js/card.test.mjs`.
 
+Namen van de camera's (v0.8.0)
+
+De recorder geeft vaak enkel het model van een camera door. In de kaart, tabblad Live, geef je met Camera's een naam geven elke camera een eigen naam. Die komt terug in de kaart, de opnames en downloads, de dossiers, bij de kijkers, in het logboek en in de sensoren. Een leeg veld toont opnieuw de naam van de recorder. Het kanaalnummer blijft de vaste verwijzing.
+
 Dossiers (v0.7.0)
 
 Een tijdsvenster laten bekijken door mensen zonder account, bijvoorbeeld om een feit op te helderen. In de kaart, tabblad Dossiers:

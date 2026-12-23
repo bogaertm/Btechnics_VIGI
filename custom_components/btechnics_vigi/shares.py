@@ -285,10 +285,14 @@ class ShareManager:
         self.shares.pop(sid, None)
         await self._store.async_save(self._data())
 
+    def _channels(self, s: dict) -> list[dict]:
+        """Camera's van een dossier met hun huidige naam; is de camera weg, dan de naam van toen."""
+        return [{**c, "name": (self.coord.channel(c["channel"]) or c)["name"]} for c in s["channels"]]
+
     def admin_view(self, s: dict) -> dict:
         """Voor de kaart: alles behalve de hashes."""
         hide = ("token", "salt", "code", "session")
-        return {**{k: v for k, v in s.items() if k != "viewers"}, "open": self.is_open(s),
+        return {**{k: v for k, v in s.items() if k != "viewers"}, "channels": self._channels(s), "open": self.is_open(s),
                 "viewers": [{**{k: x for k, x in v.items() if k not in hide}, "device": bool(v.get("session"))}
                             for v in s["viewers"]],
                 "prep": self.progress(s["id"])}
@@ -386,7 +390,7 @@ class ShareManager:
             return base
         fr = self.frames.get(s["id"], {})
         return {**base, "start": s["start"], "end": s["end"], "hint": v.get("hint") or s["hint"], "prep": self.progress(s["id"]),
-                "channels": [{**c, "frames": [t - s["start"] for t in fr.get(c["channel"], [])]} for c in s["channels"]],
+                "channels": [{**c, "frames": [t - s["start"] for t in fr.get(c["channel"], [])]} for c in self._channels(s)],
                 "moments": [{k: m[k] for k in ("id", "channel", "ts", "x", "y", "note")}
                             for m in s["moments"] if m["viewer"] == v["id"]]}
 

@@ -287,3 +287,32 @@ async def test_ws_enkel_voor_beheerders(hass, coord, hass_ws_client, hass_client
         assert not r["success"] and r["error"]["code"] == "unauthorized"
     assert (await http.get(f"/api/btechnics_vigi/dossier/{sid}/1/{ts}")).status == 403
     assert sid in coord.shares.shares
+
+
+async def test_eigen_cameranamen_overal(hass, coord, hass_ws_client, hass_client_no_auth, hass_admin_user):
+    s, (key,) = await make(coord, channels=[1, 2])
+    ws = await hass_ws_client(hass)
+
+    async def zet(i, names):
+        await ws.send_json({"id": i, "type": f"{DOMAIN}/names/set", "names": names})
+        return await ws.receive_json()
+    r = await zet(1, {"1": "  Café   toog <b>", "2": "Ingang"})
+    assert [(c["channel"], c["name"], c["model"]) for c in r["result"]["channels"]] == [(1, "Café toog b", "Toog"), (2, "Ingang", "Ingang")]
+    assert not (await zet(2, {"1": "ingang"}))["success"]                         # dubbele naam
+    assert not (await zet(3, {"9": "x"}))["success"]
+    cl = await hass_client_no_auth()                                              # bestaand dossier, beheerder en kijker
+    await call(cl, "open", key, {"code": key["code"]})
+    d = await call(cl, "accept", key)
+    assert [c["name"] for c in d["channels"]] == ["Café toog b", "Ingang"] == [c["name"] for c in coord.shares.admin_view(s)["channels"]]
+    await hass.async_block_till_done()
+    assert any("Café toog b" in x.name for x in hass.states.async_all("binary_sensor"))
+    await coord.async_refresh()                                                   # de recorder overschrijft de naam niet
+    assert coord.channel(1)["name"] == "Café toog b"
+    eid = coord.entry.entry_id                                                    # ook na een herstart
+    await hass.config_entries.async_reload(eid)
+    await hass.async_block_till_done()
+    c2 = hass.data[DOMAIN][eid]
+    assert c2.channel(1)["name"] == "Café toog b"
+    assert (await zet(4, {"1": ""}))["result"]["channels"][0]["name"] == "Toog"
+    hass_admin_user.groups = []
+    assert (await zet(5, {"1": "x"}))["error"]["code"] == "unauthorized"
