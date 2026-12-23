@@ -51,6 +51,29 @@ async def ffmpeg_speed(binary: str, url: str, seconds: float = 15.0) -> dict:
             "fout": redact(txt[-300:]) if not times else None}
 
 
+async def decode_cost(binary: str, url: str, fps: int, seconds: int) -> dict:
+    """Wat kost het om alle beelden te decoderen en er fps per seconde als foto te maken? Er wordt niets bewaard."""
+    proc = await asyncio.create_subprocess_exec(
+        "nice", "-n", "10", binary, "-hide_banner", "-nostdin", "-benchmark", "-threads", "2", "-rtsp_transport", "tcp",
+        "-timeout", "15000000", "-i", url, "-map", "0:v:0", "-t", str(seconds), "-vf", f"fps={fps},scale='min(1280,iw)':-2",
+        "-c:v", "mjpeg", "-q:v", "5", "-f", "null", "-", stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+    t0 = time.monotonic()
+    try:
+        _, err = await asyncio.wait_for(proc.communicate(), seconds * 4 + 15)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return {"fout": "duurde te lang", "wand_s": round(time.monotonic() - t0, 1)}
+    txt = err.decode(errors="replace")
+    cpu = re.search(r"utime=([\d.]+)s stime=([\d.]+)s", txt)
+    codec = re.search(r"Video: (\w+)[^\n]*?(\d{3,5}x\d{3,5})[^\n]*?([\d.]+) fps", txt)
+    size = re.search(r"video:\s*(\d+)", txt)
+    return {"beeld_s": seconds, "wand_s": round(time.monotonic() - t0, 1),
+            "cpu_s": round(sum(map(float, cpu.groups())), 1) if cpu else None,
+            "video": " ".join(codec.groups()) if codec else None, "kB": int(size[1]) if size else None,
+            "fout": None if proc.returncode == 0 else redact(txt[-300:])}
+
+
 class _Rtsp:
     def __init__(self, url: str, username: str, password: str) -> None:
         u = urlsplit(url)

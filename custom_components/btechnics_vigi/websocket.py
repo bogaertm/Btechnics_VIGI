@@ -273,18 +273,19 @@ async def ws_probe(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/replay_probe", vol.Optional("entry_id"): str,
                                   vol.Required("channel"): int, vol.Required("start"): int, vol.Required("end"): int,
                                   vol.Optional("tests", default=["ffmpeg", "rtsp", "scale2", "scale4", "scale8", "speed4"]): [str],
-                                  vol.Optional("seconds", default=8): vol.All(int, vol.Range(min=3, max=30))})
+                                  vol.Optional("seconds", default=8): vol.All(int, vol.Range(min=3, max=30)),
+                                  vol.Optional("stream", default=1): vol.In([1, 2])})
 @websocket_api.async_response
 async def ws_replay_probe(hass, connection, msg):
     """Diagnose: meet hoe snel de recorder een opname levert (enkel lezen)."""
-    from .probe import ffmpeg_speed, rtsp_rate  # noqa: PLC0415
+    from .probe import decode_cost, ffmpeg_speed, rtsp_rate  # noqa: PLC0415
 
     c = _admin_coord(hass, connection, msg)
     if not c:
         return
     try:
         await c.client.ensure_clock()
-        url = c.client.replay_url(msg["channel"], msg["start"], msg["end"])
+        url = c.client.replay_url(msg["channel"], msg["start"], msg["end"], msg["stream"])
     except VigiError as e:
         connection.send_error(msg["id"], "vigi_error", str(e))
         return
@@ -300,6 +301,8 @@ async def ws_replay_probe(hass, connection, msg):
             except Exception:  # noqa: BLE001
                 binary = "ffmpeg"
             out[t] = await ffmpeg_speed(binary, url, sec + 4)
+        elif t in ("foto1", "foto5"):
+            out[t] = await decode_cost(c.clips._binary(), url, int(t[4:]), sec)  # noqa: SLF001
         elif t in heads:
             out[t] = await rtsp_rate(url, c.client.username, c.client.password_for_diagnose(), heads[t], sec)
     connection.send_result(msg["id"], out)
