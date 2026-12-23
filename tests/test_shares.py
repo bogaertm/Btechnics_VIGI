@@ -478,3 +478,67 @@ async def test_foto_s_op_schijf_buiten_de_back_up(hass, coord, hass_admin_user):
     (coord.shares.folder / "x.jpg").write_bytes(b"1")
     await hass.config_entries.async_remove(coord.entry.entry_id)
     assert not coord.shares.folder.exists()
+
+
+async def test_vloeiend_fragment(hass, coord, hass_admin_user, hass_client_no_auth, monkeypatch):
+    m, now = coord.shares, int(time.time())
+    s, keys = await m.create(hass_admin_user, title="T", reason="reden", channels=[1], start=now - 3600, end=now - 3400,
+                             hint=None, hours=24, viewers=["Een"])
+    assert s["step"] == sh.STEP_S
+    for _ in range(200):
+        if m.progress(s["id"])["state"] == "klaar":
+            break
+        await asyncio.sleep(0.05)
+    assert m.progress(s["id"])["photos"] == 100                       # een foto om de 2 s
+    cl, key = await hass_client_no_auth(), keys[0]
+    await call(cl, "open", key, {"code": key["code"]})
+    await call(cl, "fragment", key, {"channel": 1, "ts": s["start"] + 100}, 403)     # eerst de afspraken
+    d = await call(cl, "accept", key)
+    assert (await call(cl, "info", key, {"stand": d["stand"]})) == {"zelfde": True}
+    await call(cl, "fragment", key, {"channel": 2, "ts": s["start"] + 100}, 403)     # camera niet in het dossier
+    await call(cl, "fragment", key, {"channel": 1, "ts": s["end"] + 100}, 403)
+    for _ in range(200):
+        f = await call(cl, "fragment", key, {"channel": 1, "ts": s["start"] + 100})
+        if f["state"] != "bezig":
+            break
+        await asyncio.sleep(0.05)
+    assert f["state"] == "klaar" and len(f["frames"]) == 100 and f["start"] == s["start"] + 90
+    r = await cl.post(f"{K}/fragfoto", json={"id": f["id"], "ms": f["frames"][5]}, headers={"X-Kijk": key["token"]})
+    kaal = m._frag_dir(s["id"], m.frags[s["id"]][f["id"]]) / f"{f['frames'][5]}.jpg"
+    img = Image.open(io.BytesIO(await r.read()))
+    assert r.status == 200 and "no-store" in r.headers["Cache-Control"]
+    assert ImageChops.difference(img.convert("RGB"), Image.open(kaal).convert("RGB")).getextrema()[0][1] > 20   # naam erin
+    for bad in ({"id": f["id"], "ms": 7}, {"id": "../../x", "ms": 0}):
+        assert (await cl.post(f"{K}/fragfoto", json=bad, headers={"X-Kijk": key["token"]})).status == 404
+    # hetzelfde moment en vlakbij: geen nieuw fragment; aan de rand schuift het venster naar binnen
+    assert (await call(cl, "fragment", key, {"channel": 1, "ts": s["start"] + 103}))["id"] == f["id"]
+    assert (await call(cl, "fragment", key, {"channel": 1, "ts": s["end"] - 1}))["end"] == s["end"]
+    assert sum("fragment bekeken" in x["what"] for x in m.register) == 1
+    monkeypatch.setattr(sh, "MAX_FRAGS", 2)
+    await call(cl, "fragment", key, {"channel": 1, "ts": s["start"] + 30}, 403)
+    await m.close(s["id"])
+    assert not m.frags and not (m.folder / s["id"]).exists()
+    assert not coord.clips._slots._busy
+
+
+async def test_fragment_afgebroken_en_groot_dossier(hass, coord, hass_admin_user, monkeypatch):
+    m, now, gb = coord.shares, int(time.time()), 10**9
+    monkeypatch.setattr(m, "usage", lambda: (40 * gb, 0))
+    assert await m._check_room(3600) == sh.STEP_S and await m._check_room(8 * 3600) == sh.LONG_STEP_S
+    monkeypatch.undo()
+    s = {"id": "x", "start": now - 3600, "end": now - 3400, "channels": [{"channel": 1, "name": "Toog"}]}
+    v = {"id": "v", "name": "Een", "log": []}
+    m.frames["x"] = {1: [now - 3500]}
+
+    async def kapot(f, d):
+        d.mkdir(parents=True, exist_ok=True)
+        return [], "stroom weg"
+    real = asyncio.sleep
+    monkeypatch.setattr(m, "_run_fragment", kapot)
+    monkeypatch.setattr("custom_components.btechnics_vigi.shares.asyncio.sleep", lambda t: real(0))
+    assert (await m.fragment(s, v, 1, now - 3500))["state"] == "bezig"
+    f = next(iter(m.frags["x"].values()))
+    await asyncio.wait_for(f["task"], 5)
+    assert f["state"] == "fout" and not m._frag_dir("x", f).exists() and not coord.clips._slots._busy
+    with pytest.raises(sh.ShareError):
+        await m.fragment(s, v, 1, now - 3450)            # geen foto in de buurt

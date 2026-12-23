@@ -42,7 +42,12 @@ if "image2" in args:   # foto's voor een dossier: om de 6 s een echte jpg
         dur //= 2
         if open(kort).read() != "altijd":
             os.remove(kort)
-    for t in range(0, dur, 6):
+    vf = args[args.index("-vf") + 1]
+    if "fps=5" in vf:   # vloeiend fragment
+        for t in range(0, dur * 1000, 200):
+            Image.new("RGB", (640, 360), (t // 100, 60, 80)).save(out.replace("%d", str(t)), "JPEG")
+        sys.exit(0)
+    for t in range(0, dur, 2 if ",1.8)" in vf else 6):
         Image.new("RGB", (640, 360), (40, 60, 80)).save(out.replace("%d", str(t * 1000 + 40)), "JPEG")
     sys.stderr.write("frame= 1 time=00:00:01.00\n")
     sys.exit(0)

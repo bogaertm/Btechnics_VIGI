@@ -39,7 +39,11 @@ from .const import DOMAIN, MAX_AGE_S, TOO_OLD
 from .messages import MessageError, Messenger
 
 _LOGGER = logging.getLogger(__name__)
-STEP_S = 4.5                       # minstens zoveel tussen twee foto's (sleutelbeelden komen om de 1 a 2 s)
+STEP_S = 1.8                       # minstens zoveel tussen twee foto's: elk sleutelbeeld (om de 2 s bij deze camera's)
+LONG_STEP_S = 4.5                  # voor grote dossiers en dossiers van voor 0.10.0: een foto om de 6 s
+FRAG_S = 20                        # vloeiend fragment rond een moment
+FRAG_FPS = 5
+MAX_FRAGS = 40                     # per dossier, elk ongeveer 13 MB
 WIDTH = 1280
 PIECE_S = 120
 WORKERS = 3
@@ -119,6 +123,11 @@ def watermark(path: Path, text: str, shot: str) -> bytes:
     return out.getvalue()
 
 
+class _FragJob:
+    """Een kijker wacht op een fragment: voor de dossiers, na wie zelf een opname bekijkt."""
+    prio = 1
+
+
 class _Job:
     """Plaats op de recorder vragen met de laagste voorrang (na bekijken en vooraf ophalen)."""
     prio = 2
@@ -145,6 +154,8 @@ class ShareManager:
         self._reg_store: Store = Store(hass, 1, f"{DOMAIN}.{coord.entry.entry_id}.register", private=True)
         self.register: list[dict] = []
         self._viewed: dict[tuple[str, str], tuple[float, dict]] = {}
+        self.frags: dict[str, dict[str, dict]] = {}          # {dossier: {sleutel: fragment}}
+        self._frag_lock = asyncio.Lock()                    # een fragment tegelijk: elk beeld moet gedecodeerd worden
         self._unsub = None
         self._loaded = False
 
@@ -172,6 +183,8 @@ class ShareManager:
             self._unsub = None
         for sid in list(self._tasks):
             await self._stop_prep(sid)
+        for sid in list(self.frags):
+            await self._stop_frags(sid)
         if self._loaded:      # nooit een lege lijst over de bewaarde dossiers schrijven
             await self._store.async_save(self._data())
             await self._reg_store.async_save(self._reg_data())
@@ -271,13 +284,13 @@ class ShareManager:
             raise ShareError("Vul minstens een kijker in.")
         if len(names) > MAX_VIEWERS:
             raise ShareError(f"Maximaal {MAX_VIEWERS} kijkers per dossier.")
-        await self._check_room((end - start) * len(chans))
+        step = await self._check_room((end - start) * len(chans))
         try:
             await self.coord.client.ensure_clock()
         except VigiError as e:
             raise ShareError(str(e)) from e
         sid = secrets.token_hex(6)
-        share = {"id": sid, "title": title, "reason": reason, "start": int(start), "end": int(end),
+        share = {"id": sid, "step": step, "title": title, "reason": reason, "start": int(start), "end": int(end),
                  "channels": [{"channel": c["channel"], "name": c["name"]} for c in chans],
                  "hint": int(hint) if hint and start <= hint <= end else None, "created": now,
                  "created_by": user.name or user.id, "expires": min(now + max(1, min(hours, 14 * 24)) * 3600, int(start) + MAX_AGE_S),
@@ -295,16 +308,20 @@ class ShareManager:
         self._start_prep(share)
         return share, keys
 
-    async def _check_room(self, seconds: int) -> None:
-        """Vooraf weigeren als het niet past, ook rekening houdend met dossiers die nog klaargezet worden."""
-        busy = sum((p.get("total", 0) - p.get("done", 0) - p.get("failed", 0)) * PIECE_S
-                   for p in self.prep.values() if p.get("state") == "bezig")
-        need = (seconds + busy) / STEP_S * PHOTO_BYTES
+    async def _check_room(self, seconds: int) -> float:
+        """Vooraf weigeren als het niet past, ook rekening houdend met dossiers die nog klaargezet worden.
+        Geeft de tijd tussen twee foto's: grote dossiers krijgen er minder, zodat er plaats blijft voor een volgend."""
+        busy = sum((p.get("total", 0) - p.get("done", 0) - p.get("failed", 0)) * PIECE_S / self.shares.get(sid, {}).get("step", LONG_STEP_S)
+                   for sid, p in self.prep.items() if p.get("state") == "bezig") * PHOTO_BYTES
         free, used = await self.hass.async_add_executor_job(self.usage)
+        left = min(free - MIN_FREE, MAX_BYTES - used)
+        step = STEP_S if busy + seconds / STEP_S * PHOTO_BYTES <= left / 2 else LONG_STEP_S
+        need = busy + seconds / step * PHOTO_BYTES
         if need > free - MIN_FREE:
             raise ShareError(f"Te weinig vrije schijfruimte op Home Assistant: dit dossier vraagt tot {_gb(need)} GB en er moet {_gb(MIN_FREE)} GB vrij blijven. Nu is {_gb(free)} GB vrij.")
         if need > MAX_BYTES - used:
             raise ShareError(f"Alle dossiers samen mogen {_gb(MAX_BYTES)} GB innemen. In gebruik is {_gb(used)} GB, dit dossier vraagt tot {_gb(need)} GB. Stop eerst een ouder dossier of kies een korter venster.")
+        return step
 
     def _contact(self, cid: str) -> dict:
         try:
@@ -434,6 +451,7 @@ class ShareManager:
             self._audit(f"dossier \"{s['title']}\" {state}, foto's gewist")
             self.note(who, f"dossier {state}, foto's gewist", s)
         await self._stop_prep(sid)
+        await self._stop_frags(sid)
         self.frames.pop(sid, None)
         self.prep.pop(sid, None)
         await self.hass.async_add_executor_job(shutil.rmtree, str(self.folder / sid), True)
@@ -597,9 +615,7 @@ class ShareManager:
         try:
             if v is None:
                 return await self.hass.async_add_executor_job(path.read_bytes)
-            shot = dt_util.as_local(dt_util.utc_from_timestamp(ts))
-            text = f"{v['name']}, bekeken {dt_util.now():%d/%m/%Y %H:%M}\nVertrouwelijk, niet verspreiden  {v['id'][:6]}"
-            data = await self.hass.async_add_executor_job(watermark, path, text, f"Opname {shot:%d/%m/%Y %H:%M:%S}")
+            data = await self.hass.async_add_executor_job(watermark, path, *self._marks(v, ts))
         except OSError:
             return None
         seen = v["seen"].setdefault(str(ch), {"n": 0, "from": ts, "to": ts})
@@ -607,6 +623,121 @@ class ShareManager:
         seen["from"], seen["to"], seen["last"] = min(seen["from"], ts), max(seen["to"], ts), int(time.time())
         self._save()
         return data
+
+    # ---------- vloeiend fragment ----------
+    @staticmethod
+    def _marks(v: dict, ts: float) -> tuple[str, str]:
+        """Tekst over het beeld, en het uur van de opname voor het balkje."""
+        shot = dt_util.as_local(dt_util.utc_from_timestamp(ts))
+        return (f"{v['name']}, bekeken {dt_util.now():%d/%m/%Y %H:%M}\nVertrouwelijk, niet verspreiden  {v['id'][:6]}",
+                f"Opname {shot:%d/%m/%Y %H:%M:%S}")
+
+    async def fragment(self, s: dict, v: dict, ch: int, ts: int) -> dict:
+        """Stand van het fragment rond dit moment; de eerste vraag start het klaarzetten."""
+        if ch not in [c["channel"] for c in s["channels"]] or not s["start"] <= ts <= s["end"]:
+            raise ShareError("Dit tijdstip valt buiten het dossier.")
+        have = self.frames.get(s["id"], {}).get(ch, [])
+        if not have or min(abs(t - ts) for t in have) > 15:
+            raise ShareError("Hier zijn geen beelden.")
+        frags = self.frags.setdefault(s["id"], {})
+        # ruim binnen een fragment dat er al is, of aan de rand van het venster: hetzelfde fragment
+        f = next((x for x in frags.values() if x["channel"] == ch and x["state"] != "fout"
+                  and x["start"] + (0 if x["start"] == s["start"] else 5) <= ts <= x["end"] - (0 if x["end"] == s["end"] else 5)), None)
+        if not f:
+            if len([x for x in frags.values() if x["state"] != "fout"]) >= MAX_FRAGS:
+                raise ShareError("Er zijn al te veel fragmenten in dit dossier. Bekijk een fragment dat je eerder opende.")
+            if await self.hass.async_add_executor_job(self._size_left) <= 0:
+                raise ShareError("Te weinig vrije schijfruimte voor een fragment.")
+            a = max(s["start"], min(ts - FRAG_S // 2, s["end"] - FRAG_S))
+            b = min(s["end"], a + FRAG_S)
+            f = {"id": f"{ch}_{a}", "channel": ch, "start": a, "end": b, "state": "bezig", "frames": [], "by": set()}
+            frags[f["id"]] = f
+            f["task"] = self.coord.entry.async_create_background_task(self.hass, self._make_fragment(s, f), f"{DOMAIN} fragment {f['id']}")
+        if f["state"] == "klaar" and v["id"] not in f["by"]:
+            f["by"].add(v["id"])
+            cam = next(c["name"] for c in self._channels(s) if c["channel"] == ch)
+            wat = f"fragment bekeken: {cam} {dt_util.as_local(dt_util.utc_from_timestamp(f['start'])):%d/%m %H:%M:%S}"
+            self._log(v, wat)
+            self.note(v["name"], wat, s)
+            self._save()
+        return {k: f[k] for k in ("id", "channel", "start", "end", "state", "frames")}
+
+    def _frag_dir(self, sid: str, f: dict) -> Path:
+        return self.folder / sid / str(f["channel"]) / f"f{f['start']}"
+
+    async def _make_fragment(self, s: dict, f: dict) -> None:
+        slots, d = self.coord.clips._slots, self._frag_dir(s["id"], f)  # noqa: SLF001
+        try:
+            async with self._frag_lock:
+                for poging in range(4):
+                    await slots.acquire(_FragJob())
+                    try:
+                        frames, err = await self._run_fragment(f, d)
+                    finally:
+                        slots.release()
+                    if frames:
+                        f["frames"], f["state"] = frames, "klaar"
+                        return
+                    _LOGGER.debug("Fragment %s poging %s: %s", f["id"], poging + 1, err[-300:])
+                    await asyncio.sleep(2 + 2 * poging)
+            f["state"] = "fout"
+        except asyncio.CancelledError:
+            f["state"] = "fout"
+            raise
+        except Exception as e:  # noqa: BLE001  de kijker krijgt een melding, de oorzaak staat in het logboek
+            f["state"] = "fout"
+            _LOGGER.warning("Fragment klaarzetten mislukt: %s", _mask(str(e))[:300])
+        finally:
+            if f["state"] == "fout":
+                await self.hass.async_add_executor_job(shutil.rmtree, str(d), True)
+
+    async def _run_fragment(self, f: dict, d: Path) -> tuple[list[int], str]:
+        """Alle beelden decoderen en er 5 per seconde bewaren. Lage voorrang en 2 threads: HA zelf gaat voor."""
+        def _mk() -> None:
+            shutil.rmtree(d, True)
+            d.mkdir(parents=True)
+        await self.hass.async_add_executor_job(_mk)
+        await self.coord.client.ensure_clock()
+        nice = await self.hass.async_add_executor_job(shutil.which, "nice")
+        dur = f["end"] - f["start"]
+        proc = await asyncio.create_subprocess_exec(
+            *([nice, "-n", "10"] if nice else []), self.coord.clips._binary(), "-hide_banner", "-nostdin", "-y",  # noqa: SLF001
+            "-threads", "2", "-rtsp_transport", "tcp", "-timeout", "15000000",
+            "-i", self.coord.client.replay_url(f["channel"], f["start"], f["end"]), "-map", "0:v:0", "-t", str(dur),
+            "-vf", f"setpts=PTS-STARTPTS,fps={FRAG_FPS},scale={WIDTH}:-2:flags=area,settb=1/1000",
+            "-fps_mode", "passthrough", "-enc_time_base", "1/1000", "-q:v", "5", "-frame_pts", "1", "-f", "image2",
+            str(d / "%d.jpg"), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        try:
+            # de Pi mag er langer over doen dan het fragment duurt, maar niet blijven hangen
+            _, err = await asyncio.wait_for(proc.communicate(), timeout=dur + 90)
+        except asyncio.TimeoutError:
+            return [], "timed out"
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+        frames = await self.hass.async_add_executor_job(
+            lambda: sorted(int(x.stem) for x in d.glob("*.jpg") if x.stat().st_size and int(x.stem) <= dur * 1000))
+        # half afgebroken: opnieuw, een stil gat valt niet op
+        if proc.returncode != 0 or len(frames) < dur * FRAG_FPS * 0.6:
+            return [], _mask(err.decode(errors="replace"))
+        return frames, ""
+
+    async def fragment_photo(self, s: dict, v: dict, fid: str, ms: int) -> bytes | None:
+        f = self.frags.get(s["id"], {}).get(fid)
+        if not f or ms not in f["frames"]:
+            return None
+        text, shot = self._marks(v, f["start"] + ms / 1000)
+        try:
+            return await self.hass.async_add_executor_job(watermark, self._frag_dir(s["id"], f) / f"{ms}.jpg", text, shot)
+        except OSError:
+            return None
+
+    async def _stop_frags(self, sid: str) -> None:
+        tasks = [f["task"] for f in self.frags.pop(sid, {}).values() if not f["task"].done()]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def add_moment(self, s: dict, v: dict, channel: int, ts: int, x, y, note: str) -> dict:
         if channel not in [c["channel"] for c in s["channels"]] or not s["start"] <= ts <= s["end"]:
@@ -762,7 +893,7 @@ class ShareManager:
             item = self._next(s, left)
             tries = p.setdefault("tries", {})
             try:
-                res, err = await self._extract(s["id"], item)
+                res, err = await self._extract(s["id"], item, s.get("step", LONG_STEP_S))
             except BaseException:
                 left.append(item)
                 raise
@@ -803,7 +934,7 @@ class ShareManager:
             return 0
         return min(free - MIN_FREE, MAX_BYTES - used)
 
-    async def _extract(self, sid: str, item: tuple[int, int, int]) -> tuple[str, str]:
+    async def _extract(self, sid: str, item: tuple[int, int, int], step: float) -> tuple[str, str]:
         """Een deel ophalen en foto's bewaren: ok, weg (plaats afgestaan), kort (stroom brak af, foto's tot daar) of fout."""
         ch, a, b = item
         d = self.folder / sid / str(ch)
@@ -819,7 +950,7 @@ class ShareManager:
             self.coord.clips._binary(), "-hide_banner", "-nostdin", "-y", "-skip_frame", "nokey",  # noqa: SLF001
             "-rtsp_transport", "tcp", "-timeout", "15000000", "-i", self.coord.client.replay_url(ch, a, b),
             "-map", "0:v:0", "-t", str(b - a),
-            "-vf", f"setpts=PTS-STARTPTS,select='isnan(prev_selected_t)+gte(t-prev_selected_t,{STEP_S})',"
+            "-vf", f"setpts=PTS-STARTPTS,select='isnan(prev_selected_t)+gte(t-prev_selected_t,{step})',"
                    f"scale={WIDTH}:-2:flags=area,settb=1/1000",
             "-fps_mode", "passthrough", "-enc_time_base", "1/1000", "-q:v", "5", "-frame_pts", "1", "-f", "image2",
             str(work / "%d.jpg"), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)

@@ -39,7 +39,7 @@ Dossiers (v0.7.0)
 Een tijdsvenster laten bekijken door mensen zonder account, bijvoorbeeld om een feit op te helderen. In de kaart, tabblad Dossiers:
 
 1. Kies camera's, dag, venster (max. 12 uur, niet ouder dan 30 dagen), reden en kijkers.
-2. Home Assistant maakt om de 5 à 6 seconden een foto van de opname. Wie zelf opnames bekijkt krijgt voorrang op de recorder.
+2. Home Assistant maakt om de 2 seconden een foto van de opname, bij grote dossiers om de 6 seconden. Rond een moment kan de kijker 20 seconden vloeiend bekijken (5 beelden per seconde, met zijn naam erin). Wie zelf opnames bekijkt krijgt voorrang op de recorder.
 3. Elke kijker krijgt een eigen link en een code. De link hangt daarna vast aan dat toestel en vervalt vanzelf.
 4. De kijker zoekt in de foto's, met zijn naam erin gebrand, en duidt het moment aan. Er is geen download en geen video. Een schermopname kan niet belet worden.
 5. Bij stoppen of vervallen worden de foto's gewist. Het verslag (wie keek, wat werd aangeduid) blijft 90 dagen.

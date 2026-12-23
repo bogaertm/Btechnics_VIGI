@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.9.3";
+const VIGI_VERSION = "0.10.0";
 
 // Oude video's echt loslaten: een verwijderde <video> met src blijft anders het bestand verder binnenhalen
 // en neemt bandbreedte van het volgende venster (test 30/10/2026: volgend bestand pas na 90 s geladen).
@@ -1337,7 +1337,7 @@ ${admin ? `<h4>Opnames terugkijken</h4>
 <h4>Dossiers</h4>
 <ul><li>Laat barverantwoordelijken een tijdsvenster bekijken zonder account. Je kiest camera's, venster en kijkers; iedereen krijgt een eigen link en code.</li>
 <li>In de Kijkerslijst bewaar je namen en gsm-nummers. Vink ze aan bij een dossier en verstuur de links via WhatsApp. De code vragen ze zelf op bij het openen.</li>
-<li>Ze zien foto's om de 5 à 6 seconden met hun naam erin, en duiden het moment aan. Downloaden kan niet; een schermopname valt niet te beletten.</li>
+<li>Ze zien foto's om de 2 seconden met hun naam erin (bij grote dossiers om de 6), kunnen 20 seconden rond een moment vloeiend bekijken, en duiden het moment aan. Downloaden kan niet; een schermopname valt niet te beletten.</li>
 <li>Video bekijken bij een aanduiding brengt je naar de opname zelf. Daar bewaar je het fragment met Download.</li>
 <li>Bij stoppen of vervallen worden de foto's gewist. Het verslag blijft 90 dagen.</li></ul>
 <h4>Privacy</h4>

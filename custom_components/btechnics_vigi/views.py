@@ -10,6 +10,8 @@ De kaart gebruikt fetchWithAuth (beelden) of auth/sign_path (video en download).
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import secrets
 import time
 from http import HTTPStatus
@@ -234,6 +236,13 @@ class KijkApiView(HomeAssistantView):
                 if img is None:
                     return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
                 return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)
+            elif action == "fragment":
+                return web.json_response(await m.fragment(s, v, int(data["channel"]), int(data["ts"])), headers=_NO_STORE)
+            elif action == "fragfoto":
+                img = await m.fragment_photo(s, v, str(data["id"]), int(data["ms"]))
+                if img is None:
+                    return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
+                return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)
             elif action == "hint":
                 m.set_hint(s, v, int(data["ts"]))
             elif action == "moment":
@@ -242,7 +251,12 @@ class KijkApiView(HomeAssistantView):
                 m.del_moment(s, v, str(data.get("id")))
             elif action != "info":
                 return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
-            return web.json_response(m.viewer_view(s, v), headers=_NO_STORE)
+            view = m.viewer_view(s, v)
+            # de pagina vraagt om de 15 s of er iets veranderde: de lijst met foto's niet telkens opnieuw sturen
+            view["stand"] = hashlib.sha256(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]
+            if action == "info" and data.get("stand") == view["stand"]:
+                return web.json_response({"zelfde": True}, headers=_NO_STORE)
+            return web.json_response(view, headers=_NO_STORE)
         except ShareError as e:
             return _deny(str(e))
         except (KeyError, TypeError, ValueError, OverflowError):
