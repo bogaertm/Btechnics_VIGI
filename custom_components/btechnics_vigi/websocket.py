@@ -12,7 +12,8 @@ from homeassistant.util import dt as dt_util
 
 from .api import VigiError
 from . import roles
-from .shares import ShareError
+from .messages import MessageError
+from .shares import INTRO, ShareError
 from .const import DOMAIN
 
 _REG = f"{DOMAIN}_ws_registered"
@@ -36,7 +37,7 @@ def async_register_ws(hass: HomeAssistant) -> None:
     hass.data[_REG] = True
     for f in (ws_channels, ws_days, ws_search, ws_replay, ws_replay_stop, ws_live, ws_webrtc, ws_ice, ws_clip_start, ws_clip_status,
               ws_clip_cancel, ws_events, ws_events_status,
-              ws_names_set, ws_share_list, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
+              ws_names_set, ws_contacts, ws_share_list, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
         websocket_api.async_register_command(hass, f)
 
 
@@ -355,6 +356,27 @@ def _kijk_base(hass) -> str | None:
         return None
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/contacts", vol.Optional("entry_id"): str,
+                                  vol.Required("action"): vol.In(["set", "delete"]), vol.Optional("contact"): str,
+                                  vol.Optional("name", default=""): str, vol.Optional("phone", default=""): str})
+@websocket_api.async_response
+async def ws_contacts(hass, connection, msg):
+    """Vaste lijst van kijkers met hun gsm-nummer."""
+    c = _admin_coord(hass, connection, msg)
+    if not c:
+        return
+    m = c.shares.messenger
+    try:
+        if msg["action"] == "set":
+            await m.async_set(msg["name"], msg["phone"], msg.get("contact"))
+        else:
+            await m.async_delete(msg.get("contact", ""))
+    except MessageError as e:
+        connection.send_error(msg["id"], "contact_error", str(e))
+        return
+    connection.send_result(msg["id"], {"contacts": m.contacts})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/list", vol.Optional("entry_id"): str})
 @websocket_api.async_response
 async def ws_share_list(hass, connection, msg):
@@ -362,14 +384,15 @@ async def ws_share_list(hass, connection, msg):
     if not c:
         return
     items = sorted(c.shares.shares.values(), key=lambda s: -s["created"])
-    connection.send_result(msg["id"], {"shares": [c.shares.admin_view(s) for s in items], "base": _kijk_base(hass)})
+    connection.send_result(msg["id"], {"shares": [c.shares.admin_view(s) for s in items], "base": _kijk_base(hass),
+                                       "wa": c.shares.messenger.ready, "intro": INTRO, "contacts": c.shares.messenger.contacts})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/create", vol.Optional("entry_id"): str,
                                   vol.Required("title"): str, vol.Required("reason"): str,
                                   vol.Required("channels"): [int], vol.Required("start"): int, vol.Required("end"): int,
                                   vol.Optional("hint"): vol.Any(int, None), vol.Optional("hours", default=72): int,
-                                  vol.Required("viewers"): [str]})
+                                  vol.Required("viewers"): [str], vol.Optional("contacts", default=[]): [str]})
 @websocket_api.async_response
 async def ws_share_create(hass, connection, msg):
     c = _admin_coord(hass, connection, msg)
@@ -378,7 +401,7 @@ async def ws_share_create(hass, connection, msg):
     try:
         share, keys = await c.shares.create(connection.user, title=msg["title"], reason=msg["reason"], channels=msg["channels"],
                                             start=msg["start"], end=msg["end"], hint=msg.get("hint"), hours=msg["hours"],
-                                            viewers=msg["viewers"])
+                                            viewers=msg["viewers"], contacts=msg["contacts"])
     except ShareError as e:
         connection.send_error(msg["id"], "share_error", str(e))
         return
@@ -387,8 +410,9 @@ async def ws_share_create(hass, connection, msg):
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/action", vol.Optional("entry_id"): str,
                                   vol.Required("share_id"): str,
-                                  vol.Required("action"): vol.In(["add", "renew", "revoke", "close", "delete", "restart"]),
-                                  vol.Optional("viewer"): str, vol.Optional("name"): str})
+                                  vol.Required("action"): vol.In(["add", "renew", "revoke", "close", "delete", "restart", "send"]),
+                                  vol.Optional("viewer"): str, vol.Optional("name"): str,
+                                  vol.Optional("contact"): str, vol.Optional("intro"): str})
 @websocket_api.async_response
 async def ws_share_action(hass, connection, msg):
     c = _admin_coord(hass, connection, msg)
@@ -397,9 +421,11 @@ async def ws_share_action(hass, connection, msg):
     m, sid, act, key = c.shares, msg["share_id"], msg["action"], None
     try:
         if act == "add":
-            key = await m.add_viewer(sid, msg.get("name", ""))
+            key = await m.add_viewer(sid, msg.get("name", ""), msg.get("contact"))
         elif act == "renew":
             key = await m.renew(sid, msg.get("viewer", ""))
+        elif act == "send":
+            await m.send_link(sid, msg.get("viewer", ""), msg.get("intro", ""), _kijk_base(hass))
         elif act == "revoke":
             await m.revoke(sid, msg.get("viewer", ""))
         elif act == "close":

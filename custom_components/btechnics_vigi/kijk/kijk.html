@@ -63,7 +63,12 @@ canvas.in { touch-action:none; }
 
 <section class="poort" id="p-code" hidden>
   <h1>Camerabeelden bekijken</h1>
-  <p class="zacht">Geef de code van 6 cijfers in die je apart kreeg. De link werkt daarna enkel nog op dit toestel.</p>
+  <div id="vraagvak" hidden>
+    <p class="zacht">Je krijgt een code van 6 cijfers via WhatsApp. De link werkt daarna enkel nog op dit toestel.</p>
+    <button class="hoofd" id="vraag" type="button">Stuur mijn code</button>
+    <p class="zacht" id="vraagstand" role="status"></p>
+  </div>
+  <p class="zacht" id="codeuitleg">Geef de code van 6 cijfers in die je apart kreeg. De link werkt daarna enkel nog op dit toestel.</p>
   <form id="f-code">
     <label for="code">Code</label>
     <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
@@ -133,6 +138,18 @@ async function post(actie, data) {
   try { j = await r.json(); } catch (e) { /* geen json */ }
   if (!r.ok) { const f = new Error(j.error || "Er ging iets mis. Probeer opnieuw."); f.info = j; f.status = r.status; throw f; }
   return j;
+}
+// code zelf opvragen (WhatsApp); zonder WhatsApp geeft de verantwoordelijke de code
+function codescherm(info) {
+  const wa = !!(info && info.wa);
+  $("vraagvak").hidden = !wa; $("codeuitleg").hidden = wa; $("f-code").hidden = wa && !gevraagd;
+  toon("p-code");
+}
+let gevraagd = false, aftel = null;
+function wachten() {
+  let n = 60; clearInterval(aftel); $("vraag").disabled = true;
+  const t = () => { $("vraag").textContent = n > 0 ? `Nieuwe code vragen kan over ${n} s` : "Stuur een nieuwe code"; if (n-- <= 0) { clearInterval(aftel); $("vraag").disabled = false; } };
+  t(); aftel = setInterval(t, 1000);
 }
 function toon(id) { for (const s of ["p-wacht", "p-code", "p-regels", "p-app"]) $(s).hidden = s !== id; }
 function weg(tekst) { stop(); cache.clear(); S = null; $("wachttekst").textContent = tekst; toon("p-wacht"); }
@@ -216,7 +233,7 @@ async function laad(n, ch, ts, i) {
 }
 function mis(e, waar) {
   if (e.info && e.info.gone) return weg(e.message);
-  if (e.info && e.info.code) { stop(); toon("p-code"); return; }
+  if (e.info && e.info.code) { stop(); codescherm(e.info); return; }
   $(waar).textContent = e.status ? e.message : "Geen verbinding. Probeer opnieuw.";
 }
 
@@ -265,6 +282,9 @@ function stapFoto(d) { const f = kan().frames, i = index(t); if (f[i + d] === un
 
 $("f-code").onsubmit = async (e) => { e.preventDefault(); const b = e.submitter || $("f-code").querySelector("button"); b.disabled = true; $("codefout").textContent = "";
   try { vul(await post("open", { code: $("code").value }), true); } catch (x) { if (x.info && x.info.gone) weg(x.message); else $("codefout").textContent = x.message; $("code").select(); } finally { b.disabled = false; } };
+$("vraag").onclick = async () => { const b = $("vraag"); b.disabled = true; $("vraagstand").textContent = "Even geduld…";
+  try { await post("code"); gevraagd = true; $("vraagstand").textContent = "Verstuurd. Kijk in WhatsApp en geef de code hier in. Hij werkt 10 minuten."; $("f-code").hidden = false; $("codefout").textContent = ""; $("code").value = ""; $("code").focus(); wachten(); }
+  catch (x) { b.disabled = false; if (x.info && x.info.gone) weg(x.message); else { $("vraagstand").textContent = x.status ? x.message : "Geen verbinding. Probeer opnieuw."; if (/net een code/.test(x.message)) { gevraagd = true; $("f-code").hidden = false; } } } };
 $("akkoord").onclick = async () => { try { vul(await post("accept"), true); } catch (e) { mis(e, "regelfout"); } };
 $("f-zoek").onsubmit = (e) => { e.preventDefault(); stop(); const k = naarTijd($("omstreeks").value, S.hint || t);
   if (k === null) { $("stand").textContent = `Kies een uur tussen ${uur(S.start)} en ${uur(S.end)}.`; return; }
@@ -316,7 +336,7 @@ setInterval(async () => { if (!S || !S.accepted || document.hidden || duiden || 
   try { const leeg = index(t) < 0, d = await post("info"); if (duiden || !S) return; const nu = JSON.stringify(d); if (nu === vorige) return; vorige = nu; const boodschap = $("stand").textContent, was = S.prep.state; vul(d); if (d.prep.state !== "bezig" && was === d.prep.state) $("stand").textContent = boodschap; if (leeg) ga(t); }
   catch (e) { if (e.info) mis(e, "stand"); } }, 15000);
 (async () => { if (!token) return weg("Deze link is niet volledig. Open de link opnieuw vanuit het bericht dat je kreeg.");
-  try { vul(await post("info"), true); } catch (e) { if (e.info && e.info.code) toon("p-code"); else weg(e.status ? e.message : "Geen verbinding. Vernieuw de pagina."); } })();
+  try { vul(await post("info"), true); } catch (e) { if (e.info && e.info.code) codescherm(e.info); else weg(e.status ? e.message : "Geen verbinding. Vernieuw de pagina."); } })();
 </script>
 </body>
 </html>

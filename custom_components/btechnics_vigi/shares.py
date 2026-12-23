@@ -34,6 +34,7 @@ from homeassistant.util import dt as dt_util
 from .api import VigiError
 from .clips import _BUSY_RE, MIN_FREE_BYTES, _mask, split_pieces
 from .const import DOMAIN
+from .messages import MessageError, Messenger
 
 _LOGGER = logging.getLogger(__name__)
 STEP_S = 4.5                       # minstens zoveel tussen twee foto's (sleutelbeelden komen om de 1 a 2 s)
@@ -50,7 +51,11 @@ MAX_VIEWERS = 25
 MAX_MOMENTS = 100                  # per kijker
 TRIES = 5                          # foute codes na elkaar, dan 15 min wachten
 LOCK_S = 15 * 60
+CODE_S = 10 * 60                   # code via WhatsApp: zo lang geldig
+CODE_WAIT_S = 60                   # tussen twee aanvragen
+MAX_CODES = 6                      # aanvragen per link
 TRIES_TOTAL = 15                   # daarna enkel nog met een nieuwe link
+INTRO = "We vragen je hulp bij het bekijken van camerabeelden."
 _NAME_RE = re.compile(r"[\x00-\x1f<>]")
 
 
@@ -117,6 +122,7 @@ class ShareManager:
         self.prep: dict[str, dict] = {}          # voortgang: total, done, failed, state, error
         self._tasks: dict[str, asyncio.Task] = {}
         self._running: list[tuple[float, asyncio.subprocess.Process, dict]] = []
+        self.messenger = Messenger(hass, coord.entry.entry_id)
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{coord.entry.entry_id}.dossiers", private=True)
         self._bad: dict[str, list[float]] = {}
         self._unsub = None
@@ -125,6 +131,7 @@ class ShareManager:
     # ---------- opslag ----------
     async def async_load(self) -> None:
         self.shares = (await self._store.async_load() or {}).get("shares", {})
+        await self.messenger.async_load()
         self._loaded = True
         await self._tick()
         for s in self.open_shares():
@@ -175,12 +182,14 @@ class ShareManager:
 
     # ---------- beheer ----------
     async def create(self, user, *, title: str, reason: str, channels: list[int], start: int, end: int,
-                     hint: int | None, hours: int, viewers: list[str]) -> tuple[dict, list[dict]]:
+                     hint: int | None, hours: int, viewers: list[str], contacts: list[str] = ()) -> tuple[dict, list[dict]]:
         if not self._loaded:
             raise ShareError("Home Assistant start nog. Probeer over een minuut opnieuw.")
         now = int(time.time())
         title, reason = _clean(title, 80), _clean(reason, 300)
-        names = [n for n in dict.fromkeys(_clean(v, 60) for v in viewers) if n]
+        people = {c["name"]: c["phone"] for c in map(self._contact, contacts)}
+        people.update({n: None for n in (_clean(v, 60) for v in viewers) if n and n not in people})
+        names = list(people)
         end = min(end, now - 10)
         chans = [c for c in (self.coord.channel(ch) for ch in dict.fromkeys(channels)) if c]
         if not title or len(reason) < 5:
@@ -205,7 +214,7 @@ class ShareManager:
                  "state": "open", "viewers": [], "moments": []}
         keys = []
         for n in names:
-            v, key = await self._new_viewer(n)
+            v, key = await self._new_viewer(n, people[n])
             share["viewers"].append(v)
             keys.append(key)
         self.shares[sid] = share
@@ -214,15 +223,21 @@ class ShareManager:
         self._start_prep(share)
         return share, keys
 
-    async def _new_viewer(self, name: str) -> tuple[dict, dict]:
-        v = {"id": secrets.token_hex(5), "name": name, "seen": {}, "log": []}
+    def _contact(self, cid: str) -> dict:
+        try:
+            return self.messenger.get(cid)
+        except MessageError as e:
+            raise ShareError(str(e)) from e
+
+    async def _new_viewer(self, name: str, phone: str | None = None) -> tuple[dict, dict]:
+        v = {"id": secrets.token_hex(5), "name": name, "phone": phone, "seen": {}, "log": []}
         return v, await self._new_key(v)
 
     async def _new_key(self, v: dict) -> dict:
         """Nieuwe link en code; de vorige vervallen meteen. Enkel de hashes blijven bewaard."""
         token, code, salt = secrets.token_urlsafe(24), f"{secrets.randbelow(10**6):06d}", secrets.token_hex(16)
         v.update(token=_h(token), salt=salt, code=await self.hass.async_add_executor_job(_code_h, code, salt),
-                 fails=0, fails_total=0, locked=0, session=None, revoked=False)
+                 fails=0, fails_total=0, locked=0, session=None, revoked=False, code_until=None, codes=[], sent=None)
         return {"viewer": v["id"], "name": v["name"], "token": token, "code": code}
 
     def get(self, sid: str) -> dict:
@@ -237,16 +252,17 @@ class ShareManager:
             raise ShareError("Deze kijker bestaat niet.")
         return v
 
-    async def add_viewer(self, sid: str, name: str) -> dict:
+    async def add_viewer(self, sid: str, name: str, contact: str | None = None) -> dict:
         s = self.get(sid)
-        name = _clean(name, 60)
+        c = self._contact(contact) if contact else {"name": _clean(name, 60), "phone": None}
+        name = c["name"]
         if not self.is_open(s):
             raise ShareError("Dit dossier is gesloten.")
         if not name or any(v["name"] == name for v in s["viewers"]):
             raise ShareError("Vul een naam in die nog niet in de lijst staat.")
         if len(s["viewers"]) >= MAX_VIEWERS:
             raise ShareError(f"Maximaal {MAX_VIEWERS} kijkers per dossier.")
-        v, key = await self._new_viewer(name)
+        v, key = await self._new_viewer(name, c["phone"])
         s["viewers"].append(v)
         await self._store.async_save(self._data())
         return key
@@ -261,6 +277,64 @@ class ShareManager:
         await self._store.async_save(self._data())
         return key
 
+    def message(self, s: dict, name: str, intro: str, link: str) -> str:
+        tot = dt_util.as_local(dt_util.utc_from_timestamp(s["expires"]))
+        return (f"Dag {name},\n\n{intro}\n\n{link}\n\nOpen de link op je gsm. Je krijgt dan via WhatsApp een code. "
+                f"De link werkt tot {tot:%d/%m} om {tot:%Hu%M}, enkel op het eerste toestel waarop je hem opent. Stuur hem niet door.")
+
+    async def send_link(self, sid: str, vid: str, intro: str, base: str | None) -> None:
+        """Nieuwe link maken en via WhatsApp versturen. De code gaat pas mee als de kijker hem zelf vraagt."""
+        s = self.get(sid)
+        if not self.is_open(s):
+            raise ShareError("Dit dossier is gesloten.")
+        v = self._viewer(s, vid)
+        if not v.get("phone"):
+            raise ShareError(f"Van {v['name']} is geen gsm-nummer gekend.")
+        if not base:
+            raise ShareError("Home Assistant heeft geen adres van buitenaf. Stel dat in bij Instellingen, Systeem, Netwerk.")
+        if not self.messenger.ready:       # voor de oude link vervalt
+            raise ShareError("WhatsApp is niet beschikbaar in Home Assistant. Kopieer de link en de code.")
+        intro = "\n".join(_clean(x, 300) for x in str(intro or "").splitlines()).strip()[:500] or INTRO
+        key = await self._new_key(v)
+        await self._store.async_save(self._data())
+        link = f"{base.rstrip('/')}/api/btechnics_vigi/kijk#{key['token']}"
+        try:
+            await self.messenger.async_send(v["phone"], self.message(s, v["name"], intro, link))
+        except MessageError as e:
+            self._log(v, "link versturen via WhatsApp mislukt")
+            raise ShareError(f"{v['name']}: {e} Lukt het niet, maak dan een nieuwe link en stuur die zelf door.") from e
+        v["sent"] = int(time.time())
+        self._log(v, "link verstuurd via WhatsApp")
+        await self._store.async_save(self._data())
+
+    async def send_code(self, s: dict, v: dict) -> None:
+        """De kijker vraagt zijn code op: een nieuwe, naar het nummer uit de lijst en 10 minuten geldig."""
+        now = time.time()
+        if not v.get("phone"):
+            raise ShareError("Vraag de code aan je verantwoordelijke.")
+        if v["session"]:
+            raise ShareError("Deze link is al in gebruik op een ander toestel. Vraag een nieuwe link.")
+        codes = v.setdefault("codes", [])
+        if codes and now - codes[-1] < CODE_WAIT_S:
+            raise ShareError(f"Er is net een code verstuurd. Een nieuwe vragen kan over {int(CODE_WAIT_S - now + codes[-1]) + 1} seconden.")
+        if len(codes) >= MAX_CODES or v["fails_total"] >= TRIES_TOTAL:
+            raise ShareError("Te veel codes gevraagd. Vraag een nieuwe link aan je verantwoordelijke.")
+        codes.append(int(now))             # eerst tellen: gelijktijdige aanvragen geven maar een bericht
+        token = v["token"]
+        code, salt = f"{secrets.randbelow(10**6):06d}", secrets.token_hex(16)
+        hashed = await self.hass.async_add_executor_job(_code_h, code, salt)
+        if v["token"] != token or v["session"]:     # intussen een nieuwe link of al aangemeld
+            raise ShareError("Vernieuw de pagina en probeer opnieuw.")
+        v.update(salt=salt, code=hashed, code_until=int(now) + CODE_S)
+        try:
+            await self.messenger.async_send(v["phone"], f"Je code is {code}. Geef hem in op de pagina met de camerabeelden. "
+                                                        "Hij werkt 10 minuten. Deel hem met niemand.")
+        except MessageError as e:
+            self._log(v, "code versturen via WhatsApp mislukt")
+            raise ShareError("De code versturen lukt nu niet. Probeer straks opnieuw of vraag hulp aan je verantwoordelijke.") from e
+        self._log(v, "code gevraagd en verstuurd")
+        await self._store.async_save(self._data())
+
     async def revoke(self, sid: str, vid: str) -> None:
         v = self._viewer(self.get(sid), vid)
         v["revoked"], v["session"] = True, None
@@ -272,7 +346,7 @@ class ShareManager:
         if s["state"] == "open":
             s["state"], s["closed"] = state, int(time.time())
             for v in s["viewers"]:
-                v["session"] = None
+                v["session"] = v["phone"] = None       # het nummer is niet meer nodig
             self._audit(f"dossier \"{s['title']}\" {state}, foto's gewist")
         await self._stop_prep(sid)
         self.frames.pop(sid, None)
@@ -291,9 +365,9 @@ class ShareManager:
 
     def admin_view(self, s: dict) -> dict:
         """Voor de kaart: alles behalve de hashes."""
-        hide = ("token", "salt", "code", "session")
+        hide = ("token", "salt", "code", "session", "phone", "codes", "code_until")
         return {**{k: v for k, v in s.items() if k != "viewers"}, "channels": self._channels(s), "open": self.is_open(s),
-                "viewers": [{**{k: x for k, x in v.items() if k not in hide}, "device": bool(v.get("session"))}
+                "viewers": [{**{k: x for k, x in v.items() if k not in hide}, "device": bool(v.get("session")), "wa": bool(v.get("phone"))}
                             for v in s["viewers"]],
                 "prep": self.progress(s["id"])}
 
@@ -360,7 +434,11 @@ class ShareManager:
         if v["salt"] != salt or v["revoked"] or not secrets.compare_digest(got, v["code"]):
             self._log(v, "foute code")
             left = TRIES - v["fails"]
+            if v.get("phone") and not v.get("codes") and v.get("sent"):
+                raise ShareError("Vraag eerst je code op.")
             raise ShareError("De code klopt niet." + (f" Nog {left} pogingen." if 0 < left < TRIES else ""))
+        if v.get("code_until") and now > v["code_until"]:
+            raise ShareError("Deze code is vervallen. Vraag een nieuwe.")
         v["fails"] = v["fails_total"] = v["locked"] = 0
         if v["session"]:
             self._log(v, "geweigerd: ander toestel")

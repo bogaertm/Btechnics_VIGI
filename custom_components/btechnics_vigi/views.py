@@ -217,8 +217,12 @@ class KijkApiView(HomeAssistantView):
                 r.set_cookie(cookie, secret, max_age=max(60, int(s["expires"] - time.time())), httponly=True, secure=https,
                              samesite="Strict", path="/api/btechnics_vigi/kijk")
                 return r
+            if action == "code":
+                await m.send_code(s, v)
+                return web.json_response({"ok": True}, headers=_NO_STORE)
             if not m.session_ok(v, request.cookies.get(cookie)):
-                return _deny("Geef je code in.", code=True)
+                # wa: de kijker kan zijn code zelf opvragen, hij gaat naar het nummer uit de lijst
+                return _deny("Geef je code in.", code=True, wa=bool(v.get("phone") and v.get("sent") and m.messenger.ready))
             if action == "accept":
                 m.accept(v)
             elif not v.get("accepted") and action != "info":

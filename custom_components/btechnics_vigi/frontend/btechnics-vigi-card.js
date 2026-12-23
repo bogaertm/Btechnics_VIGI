@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.8.0";
+const VIGI_VERSION = "0.9.0";
 
 // Oude video's echt loslaten: een verwijderde <video> met src blijft anders het bestand verder binnenhalen
 // en neemt bandbreedte van het volgende venster (test 30/10/2026: volgend bestand pas na 90 s geladen).
@@ -363,7 +363,7 @@ class BtechnicsVigiCard extends HTMLElement {
   async _loadDos() {
     try {
       const r = await this._hass.callWS({ type: "btechnics_vigi/share/list" });
-      this._dos = r.shares; this._dosBase = r.base; this._dosErr = null;
+      this._dos = r.shares; this._dosBase = r.base; this._wa = r.wa; this._intro = this._intro || r.intro; this._contacts = r.contacts || []; this._dosErr = null;
     } catch (e) { this._dosErr = e.message || e.code; }
     if (this._tab === "dos") this._drawDos();
   }
@@ -374,13 +374,15 @@ class BtechnicsVigiCard extends HTMLElement {
     if (this._dosErr) { body.innerHTML = `<div class="err">Dossiers laden mislukt: ${esc(this._dosErr)}</div>`; return; }
     const cur = (this._dos || []).find((s) => s.id === this._dosId);
     if (this._dosNew) return this._drawDosNew(body);
+    if (this._dosList) return this._drawContacts(body);
     if (cur) return this._drawDosOne(body, cur);
     body.innerHTML = `<div class="dhead"><div class="sub">Laat barverantwoordelijken een tijdsvenster bekijken via een persoonlijke link, zonder download.</div>
-      <button class="prim" id="dnew">Nieuw dossier</button></div>
+      <div class="drow"><button class="nav" id="dlijst">Kijkerslijst</button><button class="prim" id="dnew">Nieuw dossier</button></div></div>
       <div class="dlist">${(this._dos || []).map((s) => `<button class="ditem" data-id="${esc(s.id)}"><b>${esc(s.title)}</b>
         <span class="sub">${esc(this._dosWin(s))}</span><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span>
         <span class="sub">${s.viewers.length} ${s.viewers.length === 1 ? "kijker" : "kijkers"}, ${s.moments.length} ${s.moments.length === 1 ? "aanduiding" : "aanduidingen"}</span></button>`).join("")
         || `<div class="empty">Nog geen dossiers.</div>`}</div>`;
+    body.querySelector("#dlijst").addEventListener("click", () => { this._dosList = true; this._drawDos(); });
     body.querySelector("#dnew").addEventListener("click", () => { this._dosNew = true; this._drawDos(); });
     body.querySelectorAll(".ditem").forEach((b) => b.addEventListener("click", () => { this._dosId = b.dataset.id; this._drawDos(); }));
   }
@@ -406,7 +408,8 @@ class BtechnicsVigiCard extends HTMLElement {
         <label>Vermoedelijk uur<input type="time" name="hint"></label></div>
       <div class="sub" id="dwin"></div>
       <fieldset><legend>Camera's</legend>${(this._channels || []).map((c) => `<label class="chk"><input type="checkbox" name="ch" value="${c.channel}"> ${esc(c.name)}</label>`).join("")}</fieldset>
-      <label>Kijkers, één naam per lijn. Iedereen krijgt een eigen link en code.<textarea name="viewers" rows="4" required></textarea></label>
+      ${this._contacts.length ? `<fieldset><legend>Kijkers uit je lijst</legend>${this._contacts.map((c) => `<label class="chk"><input type="checkbox" name="ct" value="${esc(c.id)}"> ${esc(c.name)}</label>`).join("")}</fieldset>` : ""}
+      <label>${this._contacts.length ? "Andere kijkers" : "Kijkers"}, één naam per lijn. Iedereen krijgt een eigen link en code.<textarea name="viewers" rows="${this._contacts.length ? 2 : 4}" ${this._contacts.length ? "" : "required"}></textarea></label>
       <label class="kort">Links blijven geldig<select name="hours"><option value="24">1 dag</option><option value="72" selected>3 dagen</option><option value="168">7 dagen</option></select></label>
       <div class="sub">Enkel voor eigen personeel van Trefpunt (camerawet, art. 9). Stuur geen link naar iemand die mogelijk zelf betrokken is.</div>
       <div class="err" id="dferr" role="alert"></div>
@@ -440,11 +443,32 @@ class BtechnicsVigiCard extends HTMLElement {
       b.disabled = true; err.textContent = "";
       try {
         const r = await this._hass.callWS({ type: "btechnics_vigi/share/create", title: f.title.value, reason: f.reason.value, channels, ...w,
-          hours: +f.hours.value, viewers: f.viewers.value.split("\n") });
+          hours: +f.hours.value, viewers: f.viewers.value.split("\n"), contacts: [...f.querySelectorAll("[name=ct]:checked")].map((x) => x.value) });
         this._dosNew = false; this._dosId = r.share.id;
         this._gotKeys(r);
         await this._loadDos();
       } catch (e) { err.textContent = e.message || e.code; b.disabled = false; }
+    });
+  }
+
+  /* ---- vaste kijkerslijst (vraag Matthias 23/12/2026) ---- */
+  _drawContacts(body) {
+    const nr = (p) => p.startsWith("32") ? `0${p.slice(2, 5)} ${p.slice(5, 7)} ${p.slice(7, 9)} ${p.slice(9)}` : "+" + p;
+    const row = (c) => `<form class="drow crow" data-id="${esc(c ? c.id : "")}"><input name="name" maxlength="60" required placeholder="Naam" aria-label="Naam" value="${esc(c ? c.name : "")}">
+      <input name="phone" type="tel" required placeholder="Gsm, bv. 0470 12 34 56" aria-label="Gsm-nummer" value="${esc(c ? nr(c.phone) : "")}">
+      <button class="nav" type="submit">${c ? "Bewaren" : "Toevoegen"}</button>${c ? `<button class="nav" type="button" data-weg>Verwijderen</button>` : ""}</form>`;
+    body.innerHTML = `<div class="dhead"><button class="nav" id="dback">‹ Alle dossiers</button></div><h3>Kijkerslijst</h3>
+      <div class="sub">Deze mensen kan je bij een dossier aanvinken. Ze krijgen hun link via WhatsApp. Enkel eigen personeel van Trefpunt (camerawet, art. 9).</div>
+      <div class="vlist clijst">${this._contacts.map(row).join("") || `<div class="sub">Nog niemand in de lijst.</div>`}</div><h4>Iemand toevoegen</h4>${row(null)}<div class="err" id="cerr" role="alert"></div>`;
+    const doe = async (m) => {
+      try { this._contacts = (await this._hass.callWS({ type: "btechnics_vigi/contacts", ...m })).contacts; this._drawContacts(body); return true; }
+      catch (e) { body.querySelector("#cerr").textContent = e.message || e.code; return false; }
+    };
+    body.querySelector("#dback").addEventListener("click", () => { this._dosList = false; this._drawDos(); });
+    body.querySelectorAll(".crow").forEach((f) => {
+      f.addEventListener("submit", (e) => { e.preventDefault(); doe({ action: "set", name: f.name.value, phone: f.phone.value, ...(f.dataset.id ? { contact: f.dataset.id } : {}) }); });
+      const w = f.querySelector("[data-weg]");
+      if (w) w.addEventListener("click", () => { if (!w._sure) { w._sure = true; w.textContent = "Zeker? Klik nog eens"; setTimeout(() => { w._sure = false; w.textContent = "Verwijderen"; }, 4000); return; } doe({ action: "delete", contact: f.dataset.id }); });
     });
   }
 
@@ -460,10 +484,12 @@ class BtechnicsVigiCard extends HTMLElement {
   _drawDosOne(body, s) {
     const keys = this._dosKeys || {}, p = s.prep;
     const seen = (v) => Object.entries(v.seen || {}).map(([ch, x]) => `${(s.channels.find((c) => c.channel === +ch) || {}).name || ch}: ${x.n} foto's tussen ${hm(x.from, this._tz)} en ${hm(x.to, this._tz)}`).join(", ");
-    const st = (v) => v.revoked ? "toegang gestopt" : v.fails_total >= 15 ? "geblokkeerd na foute codes" : v.accepted ? `bekeken sinds ${this._when(v.accepted)}` : v.opened ? "aangemeld" : "nog niet geopend";
+    const st = (v) => v.revoked ? "toegang gestopt" : v.fails_total >= 15 ? "geblokkeerd na foute codes" : v.accepted ? `bekeken sinds ${this._when(v.accepted)}` : v.opened && v.device ? "aangemeld" : v.sent ? `link verstuurd ${this._when(v.sent)}, nog niet geopend` : "nog niet geopend";
+    const wacht = s.open ? s.viewers.filter((v) => v.wa && !v.revoked && !v.sent && !v.device) : [];
     const ms = s.moments.slice().sort((a, b) => a.ts - b.ts);
     // aanduidingen van verschillende kijkers binnen 30 s op dezelfde camera horen samen
     const same = (m) => new Set(ms.filter((x) => x.channel === m.channel && Math.abs(x.ts - m.ts) <= 30).map((x) => x.viewer)).size;
+    const extra = this._contacts.filter((c) => !s.viewers.some((v) => v.name === c.name));
     body.innerHTML = `<div class="dhead"><button class="nav" id="dback">‹ Alle dossiers</button><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span></div>
       <h3>${esc(s.title)}</h3><div class="sub">${esc(this._dosWin(s))}</div><div class="sub">Reden: ${esc(s.reason)}</div>
       <div class="sub">${s.open ? `Geldig tot ${this._when(s.expires)}, ${p.photos} foto's${p.total ? `, ${p.done} van ${p.total} delen klaar` : ""}` : `Gesloten op ${this._when(s.closed || s.expires)}, de foto's zijn gewist`}</div>
@@ -473,13 +499,18 @@ class BtechnicsVigiCard extends HTMLElement {
         <div><b>${hms(m.ts, this._tz)}</b> ${esc((s.channels.find((c) => c.channel === m.channel) || {}).name)}<div class="sub">${esc(m.name)}${same(m) > 1 ? `, door ${same(m)} kijkers aangeduid` : ""}</div>
         <div class="note">${esc(m.note)}</div><button class="nav mplay">Video bekijken</button></div></div>`).join("") || `<div class="sub">Nog niets aangeduid.</div>`}</div>
       <h4>Kijkers</h4>
+      ${wacht.length ? (this._wa ? `<form class="paneel" id="dwa"><b>Link versturen via WhatsApp</b><div class="sub">Naar ${esc(wacht.map((v) => v.name).join(", "))}. Iedereen krijgt een eigen link. De code komt pas als ze de link openen.</div>
+        <label>Bericht<textarea name="intro" rows="2" maxlength="500">${esc(this._intro)}</textarea></label>
+        <div class="sub">Daarna volgen de link, tot wanneer hij werkt en de vraag om hem niet door te sturen.</div>
+        <div class="drow"><button class="prim" type="submit">Versturen naar ${wacht.length} ${wacht.length === 1 ? "kijker" : "kijkers"}</button></div></form>`
+        : `<div class="err">WhatsApp is nu niet beschikbaar in Home Assistant. Kopieer de links en codes hieronder.</div>`) : ""}
       ${s.viewers.some((v) => keys[v.id]) ? `<div class="keywarn">Kopieer de links en codes nu, na het sluiten van dit tabblad zijn ze weg. Stuur de code apart van de link.</div>` : ""}
       <div class="vlist">${s.viewers.map((v) => `<div class="vw" data-id="${esc(v.id)}"><div class="vtop"><b>${esc(v.name)}</b><span class="sub">${esc(st(v))}</span></div>
         ${seen(v) ? `<div class="sub">${esc(seen(v))}</div>` : ""}
         ${keys[v.id] && s.open && !v.revoked ? `<div class="keys"><code>${esc(keys[v.id].link)}</code><div class="drow"><button class="nav" data-copy="link">Link kopiëren</button><button class="nav" data-copy="code">Code ${esc(keys[v.id].code)} kopiëren</button></div></div>` : ""}
-        <div class="drow">${s.open ? `<button class="nav" data-act="renew">Nieuwe link</button>${v.revoked ? "" : `<button class="nav" data-act="revoke">Toegang stoppen</button>`}` : ""}</div>
+        <div class="drow">${s.open ? `${v.wa && this._wa && (v.sent || v.device || v.revoked) ? `<button class="nav" data-act="send">Nieuwe link via WhatsApp</button>` : ""}<button class="nav" data-act="renew">Nieuwe link${v.wa ? " om te kopiëren" : ""}</button>${v.revoked ? "" : `<button class="nav" data-act="revoke">Toegang stoppen</button>`}` : ""}</div>
         ${v.log.length ? `<details><summary>Logboek</summary>${v.log.slice(-40).reverse().map((l) => `<div class="sub">${esc(this._when(l[0]))} ${esc(l[1])}</div>`).join("")}</details>` : ""}</div>`).join("")}</div>
-      ${s.open ? `<form class="drow" id="dadd"><input name="name" maxlength="60" placeholder="Naam van een extra kijker" aria-label="Naam van een extra kijker" required><button class="nav" type="submit">Toevoegen</button></form>` : ""}
+      ${s.open ? `<form class="drow" id="dadd">${extra.length ? `<select name="contact" aria-label="Extra kijker uit je lijst"><option value="">Kies uit je lijst of typ een naam</option>${extra.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>` : ""}<input name="name" maxlength="60" placeholder="Naam van een extra kijker" aria-label="Naam van een extra kijker"><button class="nav" type="submit">Toevoegen</button></form>` : ""}
       <div class="err" id="doerr" role="alert"></div>
       <div class="drow dend">${s.open ? `<button class="nav" data-s="close">Dossier stoppen</button>` : `<button class="nav" data-s="delete">Verslag verwijderen</button>`}</div>`;
     const $ = (q) => body.querySelector(q);
@@ -493,11 +524,28 @@ class BtechnicsVigiCard extends HTMLElement {
     };
     $("#dback").addEventListener("click", () => { this._dosId = null; this._keepDos(); this._loadDos(); });
     if ($("#dagain")) $("#dagain").addEventListener("click", () => act("restart"));
-    if ($("#dadd")) $("#dadd").addEventListener("submit", (e) => { e.preventDefault(); act("add", { name: e.target.name.value }); });
+    if ($("#dadd")) $("#dadd").addEventListener("submit", (e) => { e.preventDefault(); const t = e.target, c = t.contact && t.contact.value; act("add", c ? { contact: c } : { name: t.name.value }); });
+    if ($("#dwa")) {
+      $("#dwa").intro.addEventListener("input", (e) => { this._intro = e.target.value; });
+      $("#dwa").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const b = e.target.querySelector(".prim"), mis = [];
+        b.disabled = true;
+        for (const [i, v] of wacht.entries()) {
+          b.textContent = `Versturen, ${i + 1} van ${wacht.length}…`;
+          try { await this._hass.callWS({ type: "btechnics_vigi/share/action", share_id: s.id, action: "send", viewer: v.id, intro: this._intro }); } catch (x) { mis.push(x.message || x.code); }
+          delete this._dosKeys[v.id];        // de gekopieerde link is vervangen door de verstuurde
+        }
+        this._keepDos();
+        await this._loadDos();
+        const er = this.shadowRoot.getElementById("doerr");
+        if (er) er.textContent = mis.join(" ");
+      });
+    }
     // stoppen en verwijderen kan niet ongedaan gemaakt worden: tweede klik bevestigt
     body.querySelectorAll("[data-s],[data-act]").forEach((b) => b.addEventListener("click", () => {
       if (!b._sure) { b._sure = true; const t = b.textContent; b.textContent = b.dataset.s === "close" ? "Zeker? De foto's worden gewist" : "Zeker? Klik nog eens"; setTimeout(() => { b._sure = false; b.textContent = t; }, 4000); return; }
-      if (b.dataset.s) act(b.dataset.s); else act(b.dataset.act, { viewer: b.closest(".vw").dataset.id });
+      if (b.dataset.s) act(b.dataset.s); else { const id = b.closest(".vw").dataset.id; if (b.dataset.act === "send") { delete this._dosKeys[id]; b.disabled = true; } act(b.dataset.act, { viewer: id, ...(b.dataset.act === "send" ? { intro: this._intro } : {}) }); }
     }));
     body.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
       const txt = keys[b.closest(".vw").dataset.id][b.dataset.copy], t = b.textContent;
@@ -1263,6 +1311,7 @@ ${admin ? `<h4>Opnames terugkijken</h4>
 <li>Markeringen bestaan pas vanaf het moment dat de meldingen aanstaan en blijven 14 dagen bewaard.</li></ul>
 <h4>Dossiers</h4>
 <ul><li>Laat barverantwoordelijken een tijdsvenster bekijken zonder account. Je kiest camera's, venster en kijkers; iedereen krijgt een eigen link en code.</li>
+<li>In de Kijkerslijst bewaar je namen en gsm-nummers. Vink ze aan bij een dossier en verstuur de links via WhatsApp. De code vragen ze zelf op bij het openen.</li>
 <li>Ze zien foto's om de 5 à 6 seconden met hun naam erin, en duiden het moment aan. Downloaden kan niet; een schermopname valt niet te beletten.</li>
 <li>Video bekijken bij een aanduiding brengt je naar de opname zelf. Daar bewaar je het fragment met Download.</li>
 <li>Bij stoppen of vervallen worden de foto's gewist. Het verslag blijft 90 dagen.</li></ul>
@@ -1385,6 +1434,9 @@ h3 { margin:0; font-size:1.15rem; } h4 { margin:18px 0 8px; font-size:1rem; }
 .dform fieldset { border:1px solid var(--divider-color); border-radius:8px; padding:6px 12px; display:flex; flex-wrap:wrap; gap:0 18px; margin:0; }
 .dform .kort { max-width:200px; } .dcols { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:12px; }
 .dform input:not([type=checkbox]), .dform textarea, .dform select, #dadd input { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px 10px; min-height:40px; width:100%; box-sizing:border-box; }
+.paneel { display:grid; gap:8px; border:1px solid var(--divider-color); border-radius:10px; padding:12px 14px; margin-bottom:12px; max-width:680px; } .paneel label { display:grid; gap:4px; font-size:.9rem; }
+.paneel textarea, .crow input, #dadd select { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px 10px; min-height:40px; box-sizing:border-box; }
+.paneel textarea { width:100%; resize:vertical; } .crow input { flex:1 1 180px; min-width:0; max-width:300px; }
 .nrow { display:grid; grid-template-columns:160px minmax(0, 1fr); gap:14px; align-items:center; cursor:default; padding-right:14px; } @media (max-width:480px) { .nrow { grid-template-columns:110px minmax(0, 1fr); } } #nknop { margin-top:12px; }
 #dadd { margin-top:10px; } #dadd input { width:auto; flex:1 1 200px; max-width:340px; }
 .vw, .mom { border:1px solid var(--divider-color); border-radius:10px; padding:10px 12px; display:grid; gap:6px; } .mom { grid-template-columns:140px minmax(0,1fr); gap:12px; align-items:start; }

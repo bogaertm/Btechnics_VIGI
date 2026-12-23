@@ -316,3 +316,77 @@ async def test_eigen_cameranamen_overal(hass, coord, hass_ws_client, hass_client
     assert (await zet(4, {"1": ""}))["result"]["channels"][0]["name"] == "Toog"
     hass_admin_user.groups = []
     assert (await zet(5, {"1": "x"}))["error"]["code"] == "unauthorized"
+
+
+@pytest.fixture
+def wa(hass):
+    uit = []
+
+    async def stuur(call):
+        if uit and uit[0] == "stuk":
+            raise RuntimeError("geheim nummer in de fout")
+        uit.append((call.data["target"], call.data["message"]))
+    hass.services.async_register("whatsapp", "send_message", stuur)
+    hass.config.external_url = "https://ha.example"
+    return uit
+
+
+def test_gsm_nummers():
+    from custom_components.btechnics_vigi.messages import MessageError, phone_number
+    for t in ("0470 12 34 56", "0470/12.34.56", "+32 470 12 34 56", "+32 (0)470 12 34 56", "0032470123456", "32470123456"):
+        assert phone_number(t) == "32470123456", t
+    assert phone_number("+31 6 12345678") == "31612345678"
+    for t in ("", "abc", "0470 12 34", "09 123 45 67", "0470123456 of 0471123456", "32470123456, 32470123457", "+12"):
+        with pytest.raises(MessageError):
+            phone_number(t)
+
+
+async def test_whatsapp_link_en_code(hass, coord, wa, hass_ws_client, hass_client_no_auth, klok, caplog):
+    ws, n = await hass_ws_client(hass), iter(range(1, 99))
+
+    async def cmd(soort, **k):
+        await ws.send_json({"id": next(n), "type": f"{DOMAIN}/{soort}", **k})
+        r = await ws.receive_json()
+        return r["result"] if r["success"] else r["error"]["message"]
+    r = await cmd("contacts", action="set", name="Kijker Een", phone="0470 12 34 56")
+    assert "al in de lijst" in await cmd("contacts", action="set", name="Ander", phone="+32470123456")
+    cid = r["contacts"][0]["id"]
+    now = int(time.time())
+    r = await cmd("share/create", title="T", reason="reden", channels=[1], start=now - 3600, end=now - 3400, viewers=["Zonder nummer"], contacts=[cid])
+    s = r["share"]
+    een, geen = s["viewers"]
+    assert een["wa"] and not geen["wa"] and "phone" not in een and not wa          # maken verstuurt niets
+    assert "geen gsm-nummer" in await cmd("share/action", share_id=s["id"], action="send", viewer=geen["id"])
+    r = await cmd("share/action", share_id=s["id"], action="send", viewer=een["id"], intro="Kan je <b>kijken</b>?")
+    assert not r["keys"] and r["share"]["viewers"][0]["sent"]
+    doel, txt = wa[0]
+    link = next(x for x in txt.split() if "/kijk#" in x)
+    assert doel == "32470123456" and link.startswith("https://ha.example/api/btechnics_vigi/kijk#") and "<" not in txt and "T\n" not in txt
+    key = {"token": link.split("#")[1]}
+    cl = await hass_client_no_auth()
+    assert (await call(cl, "info", key, code=403))["wa"]
+    assert "Vraag eerst" in (await call(cl, "open", key, {"code": "123456"}, 403))["error"]
+    res = await asyncio.gather(*(cl.post(f"{K}/code", json={}, headers={"X-Kijk": key["token"]}) for _ in range(4)))
+    assert sorted(x.status for x in res) == [200, 403, 403, 403] and len(wa) == 2  # vier tikken, een bericht
+    code1 = wa[1][1].split()[3].strip(".")
+    klok.extra = 11 * 60
+    assert "vervallen" in (await call(cl, "open", key, {"code": code1}, 403))["error"]
+    await call(cl, "code", key)
+    code2 = wa[2][1].split()[3].strip(".")
+    d = await call(cl, "open", key, {"code": code2})
+    assert d["name"] == "Kijker Een"
+    ander = await hass_client_no_auth()
+    klok.extra += 120
+    await call(ander, "code", key, code=403)                                       # al in gebruik: geen code meer
+    assert len(wa) == 3
+    store = coord.shares.shares[s["id"]]
+    assert code2 not in json.dumps(store) and key["token"] not in json.dumps(store)
+    wa.insert(0, "stuk")
+    r = await cmd("share/action", share_id=s["id"], action="send", viewer=een["id"])
+    assert "kon het bericht niet versturen" in r 
+    eigen = " ".join(x.getMessage() for x in caplog.records if "btechnics_vigi" in x.name)
+    assert "WhatsApp versturen mislukt" in eigen and "geheim" not in eigen and "32470123456" not in eigen
+    await cmd("share/action", share_id=s["id"], action="close")
+    assert "32470123456" not in json.dumps(store)
+    hass.services.async_remove("whatsapp", "send_message")
+    assert not (await cmd("share/list"))["wa"]
