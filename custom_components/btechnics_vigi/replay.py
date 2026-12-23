@@ -53,6 +53,7 @@ class ReplayManager:
         for item in [x for x in self._active if x[0] == user]:
             self._active.remove(item)
             await _stop(item[2])
+        await self.client.ensure_clock()
         url = self.client.replay_url(channel, start, end)
         stream = create_stream(self.hass, url, {"rtsp_transport": "tcp", "use_wallclock_as_timestamps": True},
                                DynamicStreamSettings(), stream_label=f"VIGI replay kanaal {channel}")

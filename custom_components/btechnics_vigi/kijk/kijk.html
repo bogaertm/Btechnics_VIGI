@@ -265,6 +265,7 @@ function vul(d, eerst) {
   $("mijnvak").hidden = !d.moments.length;
   const p = d.prep;
   $("stand").textContent = p.state === "bezig" ? `Beelden klaarzetten: ${p.total ? Math.round((p.done / p.total) * 100) : 0} %. Je kan al kijken in wat klaar is.` : p.error || "";
+  if (d.unsure) $("stand").textContent = "Let op: het zomer- of winteruur wisselde sinds deze opname. Het uur bij de beelden kan een uur verschillen. " + $("stand").textContent;
   toon("p-app");
   balk();
   if (eerst) { if (d.hint) $("omstreeks").value = uurs(d.hint).slice(0, 5); ga(d.hint || d.start); }

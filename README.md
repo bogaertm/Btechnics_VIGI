@@ -20,6 +20,12 @@ Namen van de camera's (v0.8.0)
 
 De recorder geeft vaak enkel het model van een camera door. In de kaart, tabblad Live, geef je met Camera's een naam geven elke camera een eigen naam. Die komt terug in de kaart, de opnames en downloads, de dossiers, bij de kijkers, in het logboek en in de sensoren. Een leeg veld toont opnieuw de naam van de recorder. Het kanaalnummer blijft de vaste verwijzing.
 
+Het uur van de beelden (v0.9.3)
+
+De recorder leest het uur in een replay-adres als zijn eigen lokale tijd, ook al schrijft het API-document UTC voor. Tot en met 0.9.2 toonden opnames, downloads en dossiers daardoor in de winter beeld van een uur vroeger dan het uur dat erbij stond. Home Assistant meet nu zelf hoe de recorder het uur leest: vlak voor het einde van de laatste opname moet er beeld zijn, op dezelfde plek een uur later niet. Dat gebeurt bij het starten, daarna elk uur en bij elke wissel van zomer- of winteruur. Klopt het niet, dan worden er geen opnames getoond en geen dossiers gemaakt, en komt er een melding. Ligt er een wissel van het uur tussen de opname en vandaag, dan staat er een waarschuwing bij het dossier, want de meting zegt enkel iets over het uur van nu.
+
+Bestaande dossiers worden na de update rechtgezet: de foto's worden opnieuw opgehaald en aangeduide momenten schuiven mee. Downloads van voor 0.9.3 blijven fout.
+
 Hoogstens 30 dagen terug (v0.9.2)
 
 Niemand kan beelden bekijken, downloaden of delen die ouder zijn dan 30 dagen, ook een beheerder niet. Home Assistant weigert ze zelf, de kalender toont ze niet en een dossier vervalt zodra het oudste beeld 30 dagen oud is. De recorder zelf wist zijn opnames pas wanneer hij ze overschrijft: deze grens verwijdert daar niets.

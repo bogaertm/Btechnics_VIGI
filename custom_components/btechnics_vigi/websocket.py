@@ -35,7 +35,7 @@ def async_register_ws(hass: HomeAssistant) -> None:
     if hass.data.get(_REG):
         return
     hass.data[_REG] = True
-    for f in (ws_channels, ws_days, ws_search, ws_replay, ws_replay_stop, ws_live, ws_webrtc, ws_ice, ws_clip_start, ws_clip_status,
+    for f in (ws_clock, ws_channels, ws_days, ws_search, ws_replay, ws_replay_stop, ws_live, ws_webrtc, ws_ice, ws_clip_start, ws_clip_status,
               ws_clip_cancel, ws_events, ws_events_status,
               ws_names_set, ws_contacts, ws_share_list, ws_share_register, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
         websocket_api.async_register_command(hass, f)
@@ -283,6 +283,7 @@ async def ws_replay_probe(hass, connection, msg):
     if not c:
         return
     try:
+        await c.client.ensure_clock()
         url = c.client.replay_url(msg["channel"], msg["start"], msg["end"])
     except VigiError as e:
         connection.send_error(msg["id"], "vigi_error", str(e))
@@ -462,3 +463,12 @@ async def ws_share_action(hass, connection, msg):
         return
     s = m.shares.get(sid)
     connection.send_result(msg["id"], {"share": m.admin_view(s) if s else None, "keys": [key] if key else [], "base": _kijk_base(hass)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/clock", vol.Optional("entry_id"): str})
+@websocket_api.async_response
+async def ws_clock(hass, connection, msg):
+    """Diagnose: hoe leest de recorder het uur en wanneer is dat het laatst gemeten?"""
+    c = _admin_coord(hass, connection, msg)
+    if c:
+        connection.send_result(msg["id"], c.clock.status())

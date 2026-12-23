@@ -102,12 +102,18 @@ def _overlay(size: tuple[int, int], text: str):
     return lay.crop((a, b, a + w, b + h))
 
 
-def watermark(path: Path, text: str) -> bytes:
-    from PIL import Image  # noqa: PLC0415
+def watermark(path: Path, text: str, shot: str) -> bytes:
+    """Naam en kijkuur schuin over het beeld, het uur van de opname zelf in een balkje linksonder."""
+    from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
     with Image.open(path) as im:
         im = im.convert("RGB")
     lay = _overlay(im.size, text)
     im.paste(lay, (0, 0), lay)
+    font, d = ImageFont.load_default(max(16, im.width // 48)), ImageDraw.Draw(im)
+    x0, y0, x1, y1 = d.textbbox((10, 0), shot, font=font)
+    top = im.height - (y1 - y0) - 14
+    d.rectangle((0, top, x1 + 10, im.height), fill=(0, 0, 0))
+    d.text((10, top + 7 - y0), shot, font=font, fill=(255, 255, 255))
     out = io.BytesIO()
     im.save(out, "JPEG", quality=75)
     return out.getvalue()
@@ -149,10 +155,15 @@ class ShareManager:
         self.register = (await self._reg_store.async_load() or {}).get("register", [])
         for s in self.open_shares():   # dossiers van voor 0.9.2
             s["expires"] = min(s["expires"], s["start"] + MAX_AGE_S)
+        # Tot en met 0.9.2 toonden de foto's een ander uur dan erbij stond (clock.py): weg ermee, ze worden opnieuw gehaald
+        for s in self.shares.values():
+            if not s.get("clock"):
+                await self.hass.async_add_executor_job(shutil.rmtree, str(self.folder / s["id"]), True)
         self._loaded = True
         await self._tick()
         for s in self.open_shares():
-            self._start_prep(s)
+            if s.get("clock") and s["id"] not in self._tasks:
+                self._start_prep(s)
         self._unsub = async_track_time_interval(self.hass, self._tick, timedelta(minutes=1))
 
     async def stop_all(self) -> None:
@@ -184,7 +195,34 @@ class ShareManager:
     def is_open(s: dict) -> bool:
         return s["state"] == "open" and time.time() < s["expires"]
 
+    async def _fix_old(self) -> None:
+        """Dossiers van voor 0.9.3 rechtzetten zodra het uur van de recorder gekend is."""
+        old = [s for s in self.shares.values() if not s.get("clock")]
+        if not old:
+            return
+        try:
+            await self.coord.client.ensure_clock()
+        except VigiError as e:
+            _LOGGER.debug("Oudere dossiers wachten op de controle van het uur: %s", e)
+            return
+        shift = self.coord.clock.shift
+        for s in old:
+            s["clock"] = 1
+            for m in s["moments"]:       # aangeduid op een foto die zoveel te vroeg was
+                if shift(m["ts"]):
+                    m["ts"] -= shift(m["ts"])
+                    m["fixed"] = True
+            s["unsure"] = self.coord.clock.unsure(s["start"], s["end"])
+            if self.is_open(s):
+                s.pop("ready", None)
+                for v in s["viewers"]:
+                    v["seen"] = {}
+                self.note("automatisch", "uur rechtgezet, foto's opnieuw opgehaald", s)
+                self._start_prep(s)
+        await self._store.async_save(self._data())
+
     async def _tick(self, _now=None) -> None:
+        await self._fix_old()
         now = time.time()
         if self.register and self.register[0]["ts"] < now - REGISTER_S:
             self.register = [r for r in self.register if r["ts"] >= now - REGISTER_S]
@@ -234,12 +272,17 @@ class ShareManager:
         if len(names) > MAX_VIEWERS:
             raise ShareError(f"Maximaal {MAX_VIEWERS} kijkers per dossier.")
         await self._check_room((end - start) * len(chans))
+        try:
+            await self.coord.client.ensure_clock()
+        except VigiError as e:
+            raise ShareError(str(e)) from e
         sid = secrets.token_hex(6)
         share = {"id": sid, "title": title, "reason": reason, "start": int(start), "end": int(end),
                  "channels": [{"channel": c["channel"], "name": c["name"]} for c in chans],
                  "hint": int(hint) if hint and start <= hint <= end else None, "created": now,
                  "created_by": user.name or user.id, "expires": min(now + max(1, min(hours, 14 * 24)) * 3600, int(start) + MAX_AGE_S),
-                 "state": "open", "viewers": [], "moments": []}
+                 "state": "open", "viewers": [], "moments": [], "clock": 1,
+                 "unsure": self.coord.clock.unsure(start, end)}
         keys = []
         for n in names:
             v, key = await self._new_viewer(n, people[n])
@@ -531,7 +574,7 @@ class ShareManager:
         if not v.get("accepted"):
             return base
         fr = self.frames.get(s["id"], {})
-        return {**base, "start": s["start"], "end": s["end"], "hint": v.get("hint") or s["hint"], "prep": self.progress(s["id"]),
+        return {**base, "start": s["start"], "end": s["end"], "hint": v.get("hint") or s["hint"], "unsure": bool(s.get("unsure")), "prep": self.progress(s["id"]),
                 "channels": [{**c, "frames": [t - s["start"] for t in fr.get(c["channel"], [])]} for c in self._channels(s)],
                 "moments": [{k: m[k] for k in ("id", "channel", "ts", "x", "y", "note")}
                             for m in s["moments"] if m["viewer"] == v["id"]]}
@@ -554,8 +597,9 @@ class ShareManager:
         try:
             if v is None:
                 return await self.hass.async_add_executor_job(path.read_bytes)
-            text = f"{v['name']}  {dt_util.now():%d/%m/%Y %H:%M}\nVertrouwelijk, niet verspreiden  {v['id'][:6]}"
-            data = await self.hass.async_add_executor_job(watermark, path, text)
+            shot = dt_util.as_local(dt_util.utc_from_timestamp(ts))
+            text = f"{v['name']}, bekeken {dt_util.now():%d/%m/%Y %H:%M}\nVertrouwelijk, niet verspreiden  {v['id'][:6]}"
+            data = await self.hass.async_add_executor_job(watermark, path, text, f"Opname {shot:%d/%m/%Y %H:%M:%S}")
         except OSError:
             return None
         seen = v["seen"].setdefault(str(ch), {"n": 0, "from": ts, "to": ts})
@@ -640,6 +684,7 @@ class ShareManager:
         try:
             for poging in range(6):
                 try:
+                    await self.coord.client.ensure_clock()
                     todo = await self._pieces(s)
                     break
                 except VigiError as e:
@@ -769,6 +814,7 @@ class ShareManager:
             work.mkdir(parents=True)
         await self.hass.async_add_executor_job(_mk)
         flag: dict = {}
+        await self.coord.client.ensure_clock()
         proc = await asyncio.create_subprocess_exec(
             self.coord.clips._binary(), "-hide_banner", "-nostdin", "-y", "-skip_frame", "nokey",  # noqa: SLF001
             "-rtsp_transport", "tcp", "-timeout", "15000000", "-i", self.coord.client.replay_url(ch, a, b),

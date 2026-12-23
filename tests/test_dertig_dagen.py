@@ -11,6 +11,7 @@ from custom_components.btechnics_vigi import shares as sh
 from custom_components.btechnics_vigi.api import VigiClient, VigiError
 from custom_components.btechnics_vigi.clips import ClipManager
 from custom_components.btechnics_vigi.replay import ReplayManager
+from tests.conftest import UtcKlok
 from tests.test_api import client
 from tests.test_shares import coord, klok, make  # noqa: F401  fixtures
 
@@ -38,6 +39,7 @@ async def test_kalender_en_zoeken(nvr, monkeypatch):
                     (int(now - DAG), int(now - DAG + 60))]
     async with aiohttp.ClientSession() as s:
         c = client(s, nvr)
+        c.clock = UtcKlok()
         segs = await c.record_search(1, day(1))
         assert len(segs) == 2 and segs[0]["start"] >= now - 30 * DAG
         assert "/replay/" in c.replay_url(1, segs[0]["start"], segs[0]["end"])   # het oudste stuk opent echt

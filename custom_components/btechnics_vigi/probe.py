@@ -120,6 +120,35 @@ class _Rtsp:
             pass
 
 
+async def rtsp_play(url: str, username: str, password: str) -> int:
+    """Enkel vragen of er op dat uur beeld is: status van PLAY (200 = beeld, 454 = geen opname), of van de stap die faalde.
+    0 = geen verbinding. De sessie wordt meteen weer gesloten."""
+    c = _Rtsp(url, username, password)
+    try:
+        await c.open()
+        st, h, body = await c.req("DESCRIBE", extra={"Accept": "application/sdp"})
+        if st != 200:
+            return -st
+        base = (h.get("content-base") or [c.url])[0]
+        m = re.search(r"a=control:(\S+)", body.decode(errors="replace").partition("m=video")[2])
+        cu = m.group(1) if m else ""
+        track = cu if cu.startswith("rtsp://") else base.rstrip("/") + "/" + cu.lstrip("/")
+        st, h, _ = await c.req("SETUP", uri=track, extra={"Transport": "RTP/AVP/TCP;unicast;interleaved=0-1"})
+        if st != 200:
+            return -st
+        c.session = h["session"][0].split(";")[0]
+        st, _, _ = await c.req("PLAY", uri=base, extra={"Range": "npt=0.000-"})
+        try:
+            await c.req("TEARDOWN", uri=base)
+        except Exception:  # noqa: BLE001  de verbinding gaat hierna toch dicht
+            pass
+        return st
+    except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, ValueError, KeyError, IndexError):
+        return 0
+    finally:
+        c.close()
+
+
 async def rtsp_rate(url: str, username: str, password: str, extra: dict | None, seconds: float = 8.0) -> dict:
     c = _Rtsp(url, username, password)
     out: dict = {"koppen": extra or {}}

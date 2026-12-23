@@ -7,11 +7,13 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
@@ -21,6 +23,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import VigiAuthError, VigiClient, VigiError
 from .clips import ClipManager
+from .clock import VALID_S, ReplayClock
 from .const import CONF_CAMERA_ENTITIES, CONF_EVENTS, DOMAIN, SCAN_INTERVAL_S
 from .events import SIGNAL, EventHub
 from .replay import LiveManager, ReplayManager
@@ -86,6 +89,7 @@ class VigiCoordinator(DataUpdateCoordinator[list[dict]]):
                          update_interval=timedelta(seconds=SCAN_INTERVAL_S), config_entry=entry)
         self.client = client
         self.entry = entry
+        self.clock = client.clock = ReplayClock(client, lambda: [d["channel"] for d in self.data or [] if d.get("online", True)], self._clock_changed)
         self.replay = ReplayManager(hass, client)
         # tijdelijke map in de container, NIET in /config: alles in /config gaat mee in elke back-up
         # (31/10/2026: volledige back-up 497 MB in plaats van ca. 120 MB door de opnamebestanden)
@@ -101,6 +105,21 @@ class VigiCoordinator(DataUpdateCoordinator[list[dict]]):
         # Het kanaal blijft overal de vaste verwijzing, de naam is enkel om te tonen.
         self.names: dict[int, str] = {}
         self._names_store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.namen")
+
+    def _clock_changed(self, wrong: str | None) -> None:
+        nid = f"{DOMAIN}_{self.entry.entry_id}_uur"
+        if wrong:
+            _LOGGER.error("%s", wrong)
+            persistent_notification.async_create(self.hass, wrong, "Btechnics VIGI: het uur van de recorder klopt niet", nid)
+        else:
+            persistent_notification.async_dismiss(self.hass, nid)
+
+    async def async_check_clock(self, _now=None) -> None:
+        """Op de achtergrond, zodat wie een opname opent er niet op moet wachten."""
+        try:
+            await self.client.ensure_clock()
+        except VigiError as e:
+            _LOGGER.debug("Controle van het uur: %s", e)
 
     async def async_load_names(self) -> None:
         self.names = {int(k): v for k, v in ((await self._names_store.async_load()) or {}).get("names", {}).items()}
@@ -169,8 +188,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _shares(_hass=None):
         # pas als HA draait: het klaarzetten van foto's mag het opstarten van de Pi niet vertragen
         if hass.data.get(DOMAIN, {}).get(entry.entry_id) is coord:
+            await coord.async_check_clock()
             await coord.shares.async_load()
     async_at_started(hass, _shares)
+    entry.async_on_unload(async_track_time_interval(hass, coord.async_check_clock, timedelta(seconds=VALID_S / 2)))
     async_register_ws(hass)
     async_register_views(hass)
     await _async_register_cards(hass)

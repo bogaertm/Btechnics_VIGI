@@ -87,11 +87,13 @@ def digest_header(ch: dict[str, str], username: str, password: str, method: str,
 
 
 def utc_stamp(ts: float) -> str:
-    """Epoch naar YYYYMMDDtHHMMSSz (UTC), zoals de replay-URL vraagt."""
+    """Epoch naar YYYYMMDDtHHMMSSz (UTC), de schrijfwijze van de replay-URL. Welk uur erin moet, bepaalt clock.py."""
     return datetime.fromtimestamp(int(ts), timezone.utc).strftime("%Y%m%dt%H%M%Sz")
 
 
 class VigiClient:
+    clock = None      # ReplayClock (clock.py): zet een tijdstip om naar het uur dat de recorder verwacht
+
     def __init__(self, session: aiohttp.ClientSession, host: str, username: str, password: str,
                  port: int = OPENAPI_PORT, rtsp_port: int = RTSP_PORT, scheme: str = "https") -> None:
         self._s = session
@@ -313,7 +315,19 @@ class VigiClient:
         """Elke weergave, download en foto loopt hierlangs: ouder dan 30 dagen wordt altijd geweigerd."""
         if start < oldest():
             raise VigiError(TOO_OLD)
-        return self.rtsp_url(f"/replay/{channel}/{stream}/avm?starttime={utc_stamp(start)}&endtime={utc_stamp(end)}")
+        if self.clock is None:
+            raise VigiError("het uur van de recorder is nog niet gecontroleerd")
+        a, b = (utc_stamp(t + self.clock.shift(t)) for t in (start, end))
+        return self.raw_replay_url(channel, a, b, stream)
+
+    def raw_replay_url(self, channel: int, a: str, b: str, stream: int = REPLAY_STREAM) -> str:
+        """Enkel voor replay_url en de controle van het uur: a en b zijn al omgezet."""
+        return self.rtsp_url(f"/replay/{channel}/{stream}/avm?starttime={a}&endtime={b}")
+
+    async def ensure_clock(self) -> None:
+        """Voor elke weergave, download en foto: klopt het uur nog? (VigiError als dat niet zo is)"""
+        if self.clock is not None:
+            await self.clock.ensure()
 
 
 def merge_segments(segs: list[dict], gap: int = 20) -> list[dict]:

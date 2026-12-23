@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.9.2";
+const VIGI_VERSION = "0.9.3";
 
 // Oude video's echt loslaten: een verwijderde <video> met src blijft anders het bestand verder binnenhalen
 // en neemt bandbreedte van het volgende venster (test 30/10/2026: volgend bestand pas na 90 s geladen).
@@ -515,9 +515,10 @@ class BtechnicsVigiCard extends HTMLElement {
       <h3>${esc(s.title)}</h3><div class="sub">${esc(this._dosWin(s))}</div><div class="sub">Reden: ${esc(s.reason)}</div>
       <div class="sub">${s.open ? `Geldig tot ${this._when(s.expires)}, ${p.photos} foto's${p.total ? `, ${p.done} van ${p.total} delen klaar` : ""}` : `Gesloten op ${this._when(s.closed || s.expires)}, de foto's zijn gewist`}</div>
       ${s.open && p.error ? `<div class="err">${esc(p.error)} ${p.state !== "bezig" ? `<button class="nav" id="dagain">Opnieuw proberen</button>` : ""}</div>` : ""}
+      ${s.unsure ? `<div class="err">Let op: het zomer- of winteruur wisselde sinds deze opname. Het uur bij de beelden kan een uur verschillen, reken er niet blind op.</div>` : ""}
       <h4>Aangeduide momenten</h4>
       <div class="mlist">${ms.map((m) => `<div class="mom" data-id="${esc(m.id)}"><div class="mimg"><img alt="" hidden>${m.x != null ? `<i style="left:${m.x * 100}%;top:${m.y * 100}%"></i>` : ""}</div>
-        <div><b>${hms(m.ts, this._tz)}</b> ${esc((s.channels.find((c) => c.channel === m.channel) || {}).name)}<div class="sub">${esc(m.name)}${same(m) > 1 ? `, door ${same(m)} kijkers aangeduid` : ""}</div>
+        <div><b>${hms(m.ts, this._tz)}</b> ${esc((s.channels.find((c) => c.channel === m.channel) || {}).name)}<div class="sub">${esc(m.name)}${same(m) > 1 ? `, door ${same(m)} kijkers aangeduid` : ""}${m.fixed ? ", uur rechtgezet" : ""}</div>
         <div class="note">${esc(m.note)}</div><button class="nav mplay">Video bekijken</button></div></div>`).join("") || `<div class="sub">Nog niets aangeduid.</div>`}</div>
       <h4>Kijkers</h4>
       ${wacht.length ? (this._wa ? `<form class="paneel" id="dwa"><b>Link versturen via WhatsApp</b><div class="sub">Naar ${esc(wacht.map((v) => v.name).join(", "))}. Iedereen krijgt een eigen link. De code komt pas als ze de link openen.</div>

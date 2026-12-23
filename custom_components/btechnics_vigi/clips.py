@@ -168,6 +168,7 @@ class ClipManager:
             raise ValueError("geen opname in dit venster")
         if start < oldest():
             raise ValueError(TOO_OLD)
+        await self.client.ensure_clock()
         if not prefetch:
             # nieuw venster om te bekijken: wat deze gebruiker nog aan het binnenhalen was, is niet meer nodig
             # (review: oude vensters hielden de plaatsen bezet, het nieuwe kwam pas na 3 tot 4 min)
@@ -244,6 +245,7 @@ class ClipManager:
 
     async def _piece(self, clip: Clip, i: int, work: Path) -> None:
         s, e = clip.pieces[i]
+        await self.client.ensure_clock()
         url = self.client.replay_url(clip.channel, s, e)
         target = work / f"p{i:04d}.mp4"
         zonder_beeld = 0
