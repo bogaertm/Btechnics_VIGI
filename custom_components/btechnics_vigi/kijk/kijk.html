@@ -122,7 +122,7 @@ const $ = (id) => document.getElementById(id);
 const token = location.hash.slice(1);
 const API = "/api/btechnics_vigi/kijk/";
 let S = null, cam = 0, t = 0, speelt = null, punt = null, duiden = false, zoom = { k: 1, x: 0, y: 0 };
-const cache = new Map();          // foto's in het geheugen, max 80
+const cache = new Map();          // foto's in het geheugen: ca. 4 MB per stuk, een gsm heeft niet meer over
 const bezig = new Map();
 
 async function post(actie, data) {
@@ -170,7 +170,7 @@ function haal(ch, ts) {
   if (bezig.has(k)) return bezig.get(k);
   const p = post("foto", { channel: ch, ts }).then((b) => createImageBitmap(b)).then((b) => {
     cache.set(k, b);
-    if (cache.size > 80) { const o = cache.keys().next().value; cache.get(o).close(); cache.delete(o); }
+    if (cache.size > 24) { const o = cache.keys().next().value; cache.get(o).close(); cache.delete(o); }
     return b;
   }).finally(() => bezig.delete(k));
   bezig.set(k, p);
@@ -311,8 +311,9 @@ addEventListener("resize", () => S && S.accepted && balk());
 addEventListener("hashchange", () => location.reload());
 
 // zolang er foto's bijkomen, of om te merken dat de toegang gestopt is
+let vorige = "";
 setInterval(async () => { if (!S || !S.accepted || document.hidden || duiden || $("p-app").hidden) return;
-  try { const leeg = index(t) < 0, d = await post("info"); if (duiden) return; const boodschap = $("stand").textContent, was = S.prep.state; vul(d); if (d.prep.state !== "bezig" && was === d.prep.state) $("stand").textContent = boodschap; if (leeg) ga(t); }
+  try { const leeg = index(t) < 0, d = await post("info"); if (duiden || !S) return; const nu = JSON.stringify(d); if (nu === vorige) return; vorige = nu; const boodschap = $("stand").textContent, was = S.prep.state; vul(d); if (d.prep.state !== "bezig" && was === d.prep.state) $("stand").textContent = boodschap; if (leeg) ga(t); }
   catch (e) { if (e.info) mis(e, "stand"); } }, 15000);
 (async () => { if (!token) return weg("Deze link is niet volledig. Open de link opnieuw vanuit het bericht dat je kreeg.");
   try { vul(await post("info"), true); } catch (e) { if (e.info && e.info.code) toon("p-code"); else weg(e.status ? e.message : "Geen verbinding. Vernieuw de pagina."); } })();

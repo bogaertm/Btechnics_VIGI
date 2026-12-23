@@ -44,6 +44,7 @@ MAX_WINDOW_S = 12 * 3600
 MAX_CAMERA_S = 24 * 3600           # venster maal aantal camera's
 MAX_AGE_S = 31 * 86400
 MAX_BYTES = 3_000_000_000          # alle dossiers samen
+GAP_S = 20                         # stopt een deel zoveel te vroeg, dan is de stroom onderbroken: opnieuw ophalen
 KEEP_CLOSED_S = 90 * 86400         # verslag (wie keek, aanduidingen) na het sluiten, zonder beelden
 MAX_VIEWERS = 25
 MAX_MOMENTS = 100                  # per kijker
@@ -69,20 +70,22 @@ def _clean(txt, n: int) -> str:
     return _NAME_RE.sub(" ", str(txt or "")).strip()[:n]
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=8)
 def _overlay(size: tuple[int, int], text: str):
-    """Doorzichtige laag met de naam, schuin over het hele beeld."""
+    """Doorzichtige laag, schuin over het hele beeld: naam en uur, daaronder klein "vertrouwelijk" en het kijkersnummer."""
     from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
     w, h = size
-    font = ImageFont.load_default(max(16, w // 42))
+    main, _, sub = text.partition("\n")
+    font, klein = ImageFont.load_default(max(16, w // 42)), ImageFont.load_default(max(12, w // 64))
     side = int((w * w + h * h) ** 0.5) + 40
     lay = Image.new("RGBA", (side, side), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
-    tw = int(d.textlength(text, font=font)) + w // 10
+    tw = int(d.textlength(main, font=font)) + w // 14
     dy = max(70, h // 5)
     for row, y in enumerate(range(0, side, dy)):
         for x in range(-(row % 2) * tw // 2, side, tw):
-            d.text((x, y), text, font=font, fill=(255, 255, 255, 80), stroke_width=1, stroke_fill=(0, 0, 0, 80))
+            d.text((x, y), main, font=font, fill=(255, 255, 255, 88), stroke_width=1, stroke_fill=(0, 0, 0, 88))
+            d.text((x, y + int(font.size * 1.25)), sub, font=klein, fill=(255, 255, 255, 88), stroke_width=1, stroke_fill=(0, 0, 0, 88))
     lay = lay.rotate(24, resample=Image.Resampling.BILINEAR)
     a, b = (side - w) // 2, (side - h) // 2
     return lay.crop((a, b, a + w, b + h))
@@ -405,7 +408,7 @@ class ShareManager:
         try:
             if v is None:
                 return await self.hass.async_add_executor_job(path.read_bytes)
-            text = f"{v['name']}  {dt_util.now():%d/%m/%Y %H:%M}"
+            text = f"{v['name']}  {dt_util.now():%d/%m/%Y %H:%M}\nVertrouwelijk, niet verspreiden  {v['id'][:6]}"
             data = await self.hass.async_add_executor_job(watermark, path, text)
         except OSError:
             return None
@@ -588,7 +591,7 @@ class ShareManager:
                 await asyncio.sleep(min(30, 3 * tries[item]))
             else:
                 p["failed"] += 1
-                p["error"] = f"{p['failed']} van {p['total']} delen lukten niet"
+                p["error"] = f"{p['failed']} van {p['total']} delen lukten niet of zijn onvolledig"
 
     def _size_left(self) -> int:
         try:
@@ -600,6 +603,7 @@ class ShareManager:
         return min(free, MAX_BYTES - used)
 
     async def _extract(self, sid: str, item: tuple[int, int, int]) -> tuple[str, str]:
+        """Een deel ophalen en foto's bewaren: ok, weg (plaats afgestaan), kort (stroom brak af, foto's tot daar) of fout."""
         ch, a, b = item
         d = self.folder / sid / str(ch)
         work = d / f"{a}.tmp"
@@ -653,11 +657,12 @@ class ShareManager:
                     f.replace(d / f"{t}.jpg")
                     ts.append(t)
             shutil.rmtree(work, True)
-            if ts:
+            if ts and max(ts) >= b - GAP_S:
                 (d / f"{a}_{b}.ok").touch()
             return sorted(ts)
         ts = await self.hass.async_add_executor_job(_move)
         if not ts:
             return "fout", err
         self._add_frames(sid, ch, ts)
-        return "ok", ""
+        # ffmpeg eindigt ook zonder foutcode als de recorder halverwege stopt: dat mag geen stil gat worden
+        return ("ok", "") if ts[-1] >= b - GAP_S else ("kort", err)

@@ -236,6 +236,25 @@ async def test_herstart_houdt_dossier_en_fotos(hass, coord, hass_client_no_auth)
     await call(cl, "info", key)                                                    # de kijker blijft aangemeld
 
 
+async def test_afgebroken_stroom_geeft_geen_stil_gat(coord, monkeypatch, tmp_path):
+    cut = tmp_path / "kort"
+    monkeypatch.setenv("FAKE_CUT_FILE", str(cut))
+    echt = asyncio.sleep
+    monkeypatch.setattr(sh.asyncio, "sleep", lambda s: echt(min(s, .05)))
+    cut.write_text("1")                                    # een keer afgebroken: opnieuw ophalen vult het gat
+    s, _ = await make(coord, dur=120)
+    await ready(coord, s["id"])
+    fr = coord.shares.frames[s["id"]][1]
+    assert max(b - a for a, b in zip(fr, fr[1:])) <= 7 and s["end"] - fr[-1] <= sh.GAP_S
+    assert coord.shares.progress(s["id"])["failed"] == 0
+    cut.write_text("altijd")                               # blijft afbreken: wat er is tonen, en het melden
+    s, _ = await make(coord, dur=120)
+    await ready(coord, s["id"])
+    p = coord.shares.progress(s["id"])
+    assert p["failed"] == 1 and "onvolledig" in p["error"] and p["photos"]
+    assert not list((coord.shares.folder / s["id"]).rglob("*.ok"))
+
+
 async def test_recorder_weg(coord, monkeypatch):
     async def stuk(self, *a):
         raise VigiError("weg")

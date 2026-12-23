@@ -33,7 +33,13 @@ if "image2" in args:   # foto's voor een dossier: om de 6 s een echte jpg
     traag = os.environ.get("FAKE_SLOW")
     if traag:
         time.sleep(float(traag))
-    for t in range(0, int(args[args.index("-t") + 1]), 6):
+    dur = int(args[args.index("-t") + 1])
+    kort = os.environ.get("FAKE_CUT_FILE")
+    if kort and os.path.exists(kort):   # stroom breekt halverwege af, ffmpeg eindigt zonder foutcode; "altijd" = blijft zo
+        dur //= 2
+        if open(kort).read() != "altijd":
+            os.remove(kort)
+    for t in range(0, dur, 6):
         Image.new("RGB", (640, 360), (40, 60, 80)).save(out.replace("%d", str(t * 1000 + 40)), "JPEG")
     sys.stderr.write("frame= 1 time=00:00:01.00\n")
     sys.exit(0)
