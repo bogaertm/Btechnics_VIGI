@@ -194,7 +194,7 @@ async function ga(tijd, snel) {
   t = Math.min(S.end, Math.max(S.start, tijd));
   const i = index(t), n = ++vraag;
   $("schuif").value = Math.round(t - S.start);
-  if (i < 0) { laatst = null; $("melding").classList.remove("op"); teken(null); $("klok").textContent = uurs(t); $("schuif").setAttribute("aria-valuetext", uurs(t)); $("melding").textContent = S.prep.state === "bezig" ? "De foto's van deze camera worden nog klaargezet." : "Geen beelden van deze camera."; return; }
+  if (i < 0) { laatst = null; $("melding").classList.remove("op"); teken(null); $("klok").textContent = uurs(t); $("schuif").setAttribute("aria-valuetext", uurs(t)); $("melding").textContent = S.prep.state === "bezig" ? (S.prep.done ? "De foto's van deze camera worden nog klaargezet." : "De eerste beelden komen na ongeveer 2 minuten. Deze pagina vernieuwt vanzelf.") : "Geen beelden van deze camera."; return; }
   const ts = S.start + kan().frames[i], ch = kan().channel;
   $("klok").textContent = uurs(ts);
   $("schuif").setAttribute("aria-valuetext", uurs(ts));
