@@ -361,7 +361,7 @@ async def test_whatsapp_link_en_code(hass, coord, wa, hass_ws_client, hass_clien
     assert not r["keys"] and r["share"]["viewers"][0]["sent"]
     doel, txt = wa[0]
     link = next(x for x in txt.split() if "/kijk#" in x)
-    assert doel == "32470123456" and link.startswith("https://ha.example/api/btechnics_vigi/kijk#") and "<" not in txt and "T\n" not in txt
+    assert doel == "32470123456" and link.startswith("https://ha.example/api/btechnics_vigi/kijk#") and "<" not in txt and "\"T\"" not in txt
     key = {"token": link.split("#")[1]}
     cl = await hass_client_no_auth()
     assert (await call(cl, "info", key, code=403))["wa"]

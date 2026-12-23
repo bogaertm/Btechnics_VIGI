@@ -54,7 +54,7 @@ async def test_clip_wacht_als_recorder_bezet(hass, tmp_path, monkeypatch):
     m = ClipManager(hass, VigiClient(None, "1.2.3.4", "u", "p"), tmp_path / "clips")
     clip = await m.start(1, "Opslag", now - 100, now - 90, [], "x")
     await _wait(clip)
-    assert clip.state == "ready"
+    assert clip.state == "ready", clip.error
 
 
 async def test_clip_opnieuw_als_stroom_zonder_beeldinstellingen_begint(hass, tmp_path, monkeypatch):

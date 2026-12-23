@@ -15,7 +15,10 @@ if "concat" in args:
     sys.exit(0)
 busy = os.environ.get("FAKE_BUSY_FILE")
 if busy and os.path.exists(busy):   # eerste poging: recorder bezet
-    os.remove(busy)
+    try:
+        os.remove(busy)
+    except FileNotFoundError:   # twee delen tegelijk: ook het tweede was bezet
+        pass
     sys.stderr.write("Server returned 4XX Client Error, but not one of 40{0,1,3,4}\n")
     sys.exit(1)
 kapot = os.environ.get("FAKE_NO_PARAMS_FILE")
