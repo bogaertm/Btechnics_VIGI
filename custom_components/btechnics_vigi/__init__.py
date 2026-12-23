@@ -21,6 +21,7 @@ from .clips import ClipManager
 from .const import CONF_CAMERA_ENTITIES, CONF_EVENTS, DOMAIN, SCAN_INTERVAL_S
 from .events import EventHub
 from .replay import LiveManager, ReplayManager
+from .shares import ShareManager
 from .views import SnapshotCache, async_register_views
 from .websocket import async_register_ws
 
@@ -28,6 +29,7 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CAMERA, Platform.BINARY_SENSOR]
 CARDS_URL = "/btechnics_vigi_static"
 CLIPS_BASE = Path(tempfile.gettempdir()) / "btechnics_vigi_clips"
+SHARES_BASE = Path(tempfile.gettempdir()) / "btechnics_vigi_dossiers"
 CARDS_FILE = "btechnics-vigi-card.js"
 _CARDS_KEY = f"{DOMAIN}_cards"
 
@@ -86,6 +88,8 @@ class VigiCoordinator(DataUpdateCoordinator[list[dict]]):
         self.snapshots = SnapshotCache(client)
         self.live = LiveManager(hass, client)
         self.events = EventHub(hass, self)
+        self.shares = ShareManager(hass, self, SHARES_BASE / entry.entry_id)
+        self.clips._slots.on_pressure = self.shares.pressure  # noqa: SLF001
         self.events_enabled = entry.options.get(CONF_EVENTS, True)
 
     async def _async_update_data(self) -> list[dict]:
@@ -122,6 +126,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.async_add_executor_job(_drop_old_clips, Path(hass.config.path("btechnics_vigi_clips")))
     await coord.events.async_load()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
+    async def _shares(_hass=None):
+        # pas als HA draait: het klaarzetten van foto's mag het opstarten van de Pi niet vertragen
+        if hass.data.get(DOMAIN, {}).get(entry.entry_id) is coord:
+            await coord.shares.async_load()
+    async_at_started(hass, _shares)
     async_register_ws(hass)
     async_register_views(hass)
     await _async_register_cards(hass)
@@ -152,6 +161,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coord: VigiCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
         await coord.replay.stop_all()
         await coord.live.stop_all()
+        await coord.shares.stop_all()
         await coord.clips.stop_all()
         await coord.events.async_save_now()
     return ok

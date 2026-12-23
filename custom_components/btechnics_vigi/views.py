@@ -4,6 +4,7 @@
   zodat 3 kijkers niet 3 keer de recorder belasten (audit 30/10/2026).
 - /api/btechnics_vigi/clip/{clip_id}: binnengehaalde opname als mp4, met Range (spoelen). ?download=1 geeft
   een bestand en een regel in het logboek van HA (wie, welke camera, welk tijdstip).
+- /api/btechnics_vigi/kijk: pagina voor de kijkers van een dossier, zonder HA-login (persoonlijke link en code, shares.py).
 De kaart gebruikt fetchWithAuth (beelden) of auth/sign_path (video en download).
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ import asyncio
 import secrets
 import time
 from http import HTTPStatus
+from pathlib import Path
 
 from aiohttp import web
 
@@ -22,6 +24,7 @@ from homeassistant.util import dt as dt_util
 from .api import VigiClient, VigiError
 from .clips import clip_filename, file_exists
 from .const import DOMAIN
+from .shares import ShareError
 
 _KEY = f"{DOMAIN}_views"
 SNAP_TTL = 2.5
@@ -132,6 +135,114 @@ class EventPushView(HomeAssistantView):
         return web.Response(status=HTTPStatus.METHOD_NOT_ALLOWED)
 
 
+def _shares(hass: HomeAssistant):
+    return [c.shares for c in _coords(hass).values() if getattr(c, "shares", None)]
+
+
+class ShareAdminPhotoView(HomeAssistantView):
+    """Foto uit een dossier voor de beheerder (bij een aangeduid moment)."""
+    url = "/api/btechnics_vigi/dossier/{share_id}/{channel}/{ts}"
+    name = "api:btechnics_vigi:dossier"
+    requires_auth = True
+
+    async def get(self, request, share_id: str, channel: str, ts: str):
+        if not _admin(request):
+            return web.Response(status=HTTPStatus.FORBIDDEN)
+        for m in _shares(request.app["hass"]):
+            s = m.shares.get(share_id)
+            if s and channel.isdigit() and ts.isdigit():
+                img = await m.photo(s, int(channel), int(ts), None)
+                if img:
+                    return web.Response(body=img, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        return web.Response(status=HTTPStatus.NOT_FOUND)
+
+
+# ---------- pagina voor de kijker van een dossier (geen HA-login) ----------
+# Het geheim staat na de # in de link en gaat enkel mee in de header X-Kijk: zo komt het in geen enkel logboek.
+# Weigeren gebeurt met 403 en niet met 401: 401 telt mee voor de ip_ban van HA en zou het adres van het cafe blokkeren.
+_KIJK_HTML = Path(__file__).parent / "kijk" / "kijk.html"
+_NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
+             "X-Content-Type-Options": "nosniff"}
+
+
+def _deny(msg: str, **extra) -> web.Response:
+    return web.json_response({"error": msg, **extra}, status=HTTPStatus.FORBIDDEN, headers=_NO_STORE)
+
+
+class KijkPageView(HomeAssistantView):
+    url = "/api/btechnics_vigi/kijk"
+    name = "api:btechnics_vigi:kijk"
+    requires_auth = False
+
+    async def get(self, request):
+        html = await request.app["hass"].async_add_executor_job(_KIJK_HTML.read_text, "utf-8")
+        nonce = secrets.token_urlsafe(16)
+        csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src blob: data:; "
+               "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        return web.Response(text=html.replace("__NONCE__", nonce), content_type="text/html",
+                            headers={**_NO_STORE, "Content-Security-Policy": csp})
+
+
+class KijkApiView(HomeAssistantView):
+    """Alles wat de kijker mag: aanmelden, bevestigen, gegevens, foto, moment aanduiden."""
+    url = "/api/btechnics_vigi/kijk/{action}"
+    name = "api:btechnics_vigi:kijk:api"
+    requires_auth = False
+
+    async def post(self, request, action: str):
+        hass = request.app["hass"]
+        managers = _shares(hass)
+        token = request.headers.get("X-Kijk", "")
+        if not managers or any(m.throttled(request.remote) for m in managers):
+            return _deny("Even geduld en probeer straks opnieuw.")
+        m, hit = next(((m, h) for m in managers if (h := m.find(token))), (managers[0], None))
+        if not hit:
+            m.bad_token(request.remote)
+            return _deny("Deze link werkt niet meer. Vraag een nieuwe aan je verantwoordelijke.", gone=True)
+        s, v = hit
+        if (request.content_length or 0) > 4000:
+            return _deny("Te veel gegevens.")
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
+            return _deny("Ongeldige aanvraag.")
+        cookie = f"kijk_{v['id']}"
+        try:
+            if action == "open":
+                secret = await m.unlock(s, v, str(data.get("code", "")))
+                r = web.json_response(m.viewer_view(s, v), headers=_NO_STORE)
+                https = request.secure or request.headers.get("X-Forwarded-Proto") == "https"
+                r.set_cookie(cookie, secret, max_age=max(60, int(s["expires"] - time.time())), httponly=True, secure=https,
+                             samesite="Strict", path="/api/btechnics_vigi/kijk")
+                return r
+            if not m.session_ok(v, request.cookies.get(cookie)):
+                return _deny("Geef je code in.", code=True)
+            if action == "accept":
+                m.accept(v)
+            elif not v.get("accepted") and action != "info":
+                return _deny("Bevestig eerst de afspraken.")
+            elif action == "foto":
+                img = await m.photo(s, int(data["channel"]), int(data["ts"]), v)
+                if img is None:
+                    return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
+                return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)
+            elif action == "hint":
+                m.set_hint(s, v, int(data["ts"]))
+            elif action == "moment":
+                m.add_moment(s, v, int(data["channel"]), int(data["ts"]), data.get("x"), data.get("y"), data.get("note", ""))
+            elif action == "wis":
+                m.del_moment(s, v, str(data.get("id")))
+            elif action != "info":
+                return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
+            return web.json_response(m.viewer_view(s, v), headers=_NO_STORE)
+        except ShareError as e:
+            return _deny(str(e))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return _deny("Ongeldige aanvraag.")
+
+
 def _log_download(hass: HomeAssistant, user, clip, what: str = "gedownload") -> None:
     """Spoor van elke kopie van beelden (camerawet)."""
     tz = dt_util.get_default_time_zone()
@@ -156,3 +267,6 @@ def async_register_views(hass: HomeAssistant) -> None:
     hass.http.register_view(SnapshotView())
     hass.http.register_view(ClipView())
     hass.http.register_view(EventPushView())
+    hass.http.register_view(ShareAdminPhotoView())
+    hass.http.register_view(KijkPageView())
+    hass.http.register_view(KijkApiView())

@@ -53,6 +53,7 @@ class _Slots:
         self._busy = 0
         self._waiters: list[tuple[int, Clip, asyncio.Future]] = []
         self._seq = 0
+        self.on_pressure = None      # dossiers (shares.py) staan hun plaats af als iemand zelf een opname vraagt
 
     def _wake(self) -> None:
         while self._waiters and self._busy < self._capacity():
@@ -68,6 +69,8 @@ class _Slots:
         item = (self._seq, clip, fut)
         self._waiters.append(item)
         self._wake()
+        if not fut.done() and clip.prio < 2 and self.on_pressure:
+            self.on_pressure()
         try:
             await fut
         except asyncio.CancelledError:

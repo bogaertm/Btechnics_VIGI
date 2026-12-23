@@ -1,0 +1,270 @@
+"""Dossiers (shares.py): foto's, persoonlijke link met code, rechten, voorrang en opruimen."""
+import asyncio
+import io
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageChops
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.btechnics_vigi import shares as sh
+from custom_components.btechnics_vigi.api import VigiClient, VigiError
+from custom_components.btechnics_vigi.clips import ClipManager
+from custom_components.btechnics_vigi.const import DOMAIN
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.setup import async_setup_component
+
+FAKE = str(Path(__file__).parent / "fake_ffmpeg.py")
+K = "/api/btechnics_vigi/kijk"
+
+
+@pytest.fixture
+async def coord(hass, tmp_path, monkeypatch):
+    # ffmpeg met de python van de tests (PIL nodig)
+    run = tmp_path / "ffmpeg"
+    run.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
+    os.chmod(run, 0o755)
+    monkeypatch.setattr(ClipManager, "_binary", lambda self: str(run))
+    monkeypatch.setattr("custom_components.btechnics_vigi.SHARES_BASE", tmp_path / "dossiers")
+
+    async def devices(self):
+        return [{"channel": 1, "name": "Toog", "alias": None, "online": True, "ip": "x", "mac": "y"},
+                {"channel": 2, "name": "Ingang", "alias": None, "online": True, "ip": "x", "mac": "y"}]
+
+    async def search(self, channel, day, *a):
+        now = int(time.time())
+        return [{"start": now - 7200, "end": now, "parts": [[now - 7200, now - 1800], [now - 1500, now]]}]
+    async def request(self, *a, **k):
+        raise VigiError("geen recorder in deze test")
+    monkeypatch.setattr(VigiClient, "request", request)
+    monkeypatch.setattr(VigiClient, "devices", devices)
+    monkeypatch.setattr(VigiClient, "record_search", search)
+    assert await async_setup_component(hass, "http", {})
+    e = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "1.2.3.4", CONF_USERNAME: "u", CONF_PASSWORD: "p"}, options={"events": False})
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    yield hass.data[DOMAIN][e.entry_id]
+    if hass.data[DOMAIN].get(e.entry_id):
+        await hass.config_entries.async_unload(e.entry_id)
+
+
+class Klok:
+    """Klok van shares.py vooruitzetten zonder asyncio stil te leggen."""
+    extra = 0
+    monotonic = staticmethod(time.monotonic)
+
+    def time(self):
+        return time.time() + self.extra
+
+
+@pytest.fixture
+def klok(monkeypatch):
+    k = Klok()
+    monkeypatch.setattr(sh, "time", k)
+    return k
+
+
+class U:
+    name, id = "Matthias", "m"
+
+
+async def make(c, viewers=("Sam",), dur=600, ago=3600, **kw):
+    now = int(time.time())
+    d = {"title": "Diefstal toog", "reason": "kassa weg", "channels": [1], "start": now - ago, "end": now - ago + dur, "hint": None, "hours": 72}
+    return await c.shares.create(U, **{**d, **kw}, viewers=list(viewers))
+
+
+async def ready(c, sid, state="klaar", sec=15):
+    t = time.monotonic()
+    while c.shares.progress(sid)["state"] == "bezig" and time.monotonic() - t < sec:
+        await asyncio.sleep(0.05)
+    assert c.shares.progress(sid)["state"] == state, c.shares.progress(sid)
+
+
+async def call(cl, act, key, data=None, code=200):
+    r = await cl.post(f"{K}/{act}", json=data or {}, headers={"X-Kijk": key["token"]})
+    assert r.status == code, (act, r.status, await r.text())
+    return await r.read() if act == "foto" and code == 200 else await r.json()
+
+
+async def test_volledige_weg_van_een_kijker(hass, coord, hass_client_no_auth):
+    s, (key,) = await make(coord, start=int(time.time()) - 2100, end=int(time.time()) - 1200)   # met een gat van 5 min
+    await ready(coord, s["id"])
+    fr = coord.shares.frames[s["id"]][1]
+    now = int(time.time())
+    assert fr == sorted(set(fr)) and not [t for t in fr if now - 1790 < t < now - 1510], "foto in het gat"
+    cl = await hass_client_no_auth()
+    r = await cl.get(K)
+    html = await r.text()
+    assert r.status == 200 and "__NONCE__" not in html and "Diefstal" not in html and "script-src 'nonce-" in r.headers["Content-Security-Policy"]
+    assert (await call(cl, "info", key, code=403))["code"]
+    await call(cl, "open", key, {"code": "abc"}, 403)
+    d = await call(cl, "open", key, {"code": f"{key['code'][:3]} {key['code'][3:]}"})
+    assert not d["accepted"] and "channels" not in d
+    await call(cl, "foto", key, {"channel": 1, "ts": fr[0]}, 403)                 # eerst de afspraken bevestigen
+    d = await call(cl, "accept", key)
+    assert [t + d["start"] for t in d["channels"][0]["frames"]] == fr
+    img = await call(cl, "foto", key, {"channel": 1, "ts": fr[0]})
+    raw = await coord.shares.photo(s, 1, fr[0], None)
+    diff = ImageChops.difference(Image.open(io.BytesIO(img)), Image.open(io.BytesIO(raw)))
+    assert max(x[1] for x in diff.getextrema()) > 40, "geen naam in het beeld"
+    d = await call(cl, "moment", key, {"channel": 1, "ts": fr[2], "x": .5, "y": 7, "note": "<b>rode trui</b>"})
+    assert d["moments"][0]["y"] == 1 and "<" not in d["moments"][0]["note"]
+    await call(cl, "moment", key, {"channel": 2, "ts": fr[2]}, 403)               # camera niet in het dossier
+    await call(cl, "moment", key, {"channel": 1, "ts": s["end"] + 9}, 403)
+    await call(cl, "moment", key, {"channel": 1, "ts": fr[2], "x": "nan", "y": "inf"})
+    json.dumps(coord.shares.admin_view(s), allow_nan=False)
+    a = coord.shares.admin_view(s)["viewers"][0]
+    assert a["seen"]["1"]["n"] == 1 and not {"token", "code", "salt", "session"} & set(a)
+    r = await cl.post(f"{K}/foto", data="[1]", headers={"X-Kijk": key["token"]})
+    assert r.status == 403
+
+
+async def test_link_vast_aan_een_toestel_en_eigen_gegevens(coord, hass_client_no_auth):
+    s, (k1, k2) = await make(coord, ("Sam", "Noor"))
+    a, b = await hass_client_no_auth(), await hass_client_no_auth()
+    await call(a, "open", k1, {"code": k1["code"]})
+    assert "ander toestel" in (await call(b, "open", k1, {"code": k1["code"]}, 403))["error"]
+    await call(b, "open", k2, {"code": k2["code"]})
+    await call(a, "info", k2, code=403)                                            # cookie van Sam werkt niet voor Noor
+    await call(a, "accept", k1), await call(b, "accept", k2)
+    d = await call(a, "moment", k1, {"channel": 1, "ts": s["start"] + 5, "note": "x"})
+    assert (await call(b, "info", k2))["moments"] == []
+    await call(b, "wis", k2, {"id": d["moments"][0]["id"]})
+    assert len(s["moments"]) == 1                                                  # andermans aanduiding blijft
+    nieuw = await coord.shares.renew(s["id"], k1["viewer"])
+    assert (await call(a, "info", k1, code=403))["gone"]
+    await call(b, "open", nieuw, {"code": nieuw["code"]})
+    await coord.shares.revoke(s["id"], k1["viewer"])
+    assert (await call(b, "info", nieuw, code=403))["gone"]
+
+
+async def test_codes_raden(coord, hass_client_no_auth, klok):
+    s, (key,) = await make(coord)
+    cl = await hass_client_no_auth()
+    fout = "000000" if key["code"] != "000000" else "111111"
+    # gelijktijdig proberen mag de grens niet omzeilen
+    await asyncio.gather(*[cl.post(f"{K}/open", json={"code": fout}, headers={"X-Kijk": key["token"]}) for _ in range(12)])
+    assert s["viewers"][0]["fails_total"] == 5
+    assert "Te veel" in (await call(cl, "open", key, {"code": key["code"]}, 403))["error"]
+    klok.extra += (sh.LOCK_S + 1)
+    await call(cl, "open", key, {"code": key["code"]})
+
+
+async def test_onbekende_links_afgeremd_zonder_ip_ban(hass, coord, hass_client_no_auth):
+    cl = await hass_client_no_auth()
+    for _ in range(25):
+        r = await cl.post(f"{K}/info", json={}, headers={"X-Kijk": "raden"})
+        assert r.status == 403
+    assert "geduld" in (await r.json())["error"]
+
+
+async def test_stoppen_en_vervallen_wissen_de_fotos(coord, hass_client_no_auth, klok):
+    s, (key,) = await make(coord)
+    await ready(coord, s["id"])
+    d = coord.shares.folder / s["id"]
+    assert list(d.rglob("*.jpg"))
+    klok.extra += (72 * 3600 + 1)
+    assert coord.shares.find(key["token"]) is None                                 # ook voor de minuutcontrole al dicht
+    await coord.shares._tick()
+    assert not d.exists() and s["state"] == "verlopen" and s["id"] in coord.shares.shares
+    klok.extra += (sh.KEEP_CLOSED_S + 1)
+    await coord.shares._tick()
+    assert not coord.shares.shares
+    klok.extra = 0
+    s, _ = await make(coord, dur=1200)
+    await coord.shares.close(s["id"])                                              # tijdens het klaarzetten
+    assert not (coord.shares.folder / s["id"]).exists() and not coord.shares._running
+
+
+async def test_grenzen(coord):
+    now = int(time.time())
+    for kw in ({"start": now - 40 * 86400, "end": now - 40 * 86400 + 600}, {"dur": 13 * 3600, "ago": 14 * 3600}, {"channels": [9]},
+               {"reason": "x"}, {"viewers": [" "]}, {"dur": 10}, {"channels": [1, 2], "dur": 43000, "ago": 50000, "title": ""}):
+        with pytest.raises(sh.ShareError):
+            await make(coord, **kw)
+    assert not coord.shares.shares
+
+
+async def test_bekijken_krijgt_voorrang(coord, monkeypatch):
+    monkeypatch.setenv("FAKE_SLOW", "1.5")
+    s, _ = await make(coord, dur=1200)
+    t = time.monotonic()
+    while len(coord.shares._running) < 3 and time.monotonic() - t < 5:
+        await asyncio.sleep(0.02)
+    assert len(coord.shares._running) == 3
+    t = time.monotonic()
+    clip = await coord.clips.start(1, "Toog", int(time.time()) - 900, int(time.time()) - 890, [], "Matthias")
+    while clip.state != "ready" and time.monotonic() - t < 5:
+        await asyncio.sleep(0.02)
+    assert clip.state == "ready" and time.monotonic() - t < 1.2, "bekijken moest wachten op het dossier"
+    monkeypatch.setenv("FAKE_SLOW", "0")
+    await ready(coord, s["id"])
+    p = coord.shares.progress(s["id"])
+    assert p["done"] == p["total"] and not p["failed"]                             # het gestopte deel kwam terug
+    assert coord.clips._slots._busy == 0
+
+
+async def test_hint_eerst(coord):
+    s, _ = await make(coord, dur=1200)
+    left = [(1, s["start"] + i * 120, s["start"] + i * 120 + 120) for i in range(10)]
+    s["hint"] = s["start"] + 700
+    assert coord.shares._next(s, left)[1] == s["start"] + 600
+    s["viewers"][0]["hint"] = s["start"] + 1150
+    assert coord.shares._next(s, left)[1] == s["start"] + 1080
+
+
+async def test_herstart_houdt_dossier_en_fotos(hass, coord, hass_client_no_auth):
+    s, (key,) = await make(coord)
+    await ready(coord, s["id"])
+    n = coord.shares.progress(s["id"])["photos"]
+    entry = coord.entry
+    cl = await hass_client_no_auth()
+    await call(cl, "open", key, {"code": key["code"]})
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    c2 = hass.data[DOMAIN][entry.entry_id]
+    assert c2 is not coord
+    await ready(c2, s["id"])
+    await asyncio.sleep(0)
+    assert c2.shares.progress(s["id"])["photos"] == n
+    await call(cl, "info", key)                                                    # de kijker blijft aangemeld
+
+
+async def test_recorder_weg(coord, monkeypatch):
+    async def stuk(self, *a):
+        raise VigiError("weg")
+    real = asyncio.sleep
+    monkeypatch.setattr(VigiClient, "record_search", stuk)
+    monkeypatch.setattr(sh.asyncio, "sleep", lambda s: real(0))
+    s, _ = await make(coord)
+    t = time.monotonic()
+    while coord.shares.progress(s["id"])["state"] == "bezig" and time.monotonic() - t < 5:
+        await real(0.01)
+    assert coord.shares.progress(s["id"])["state"] == "fout"
+
+
+async def test_ws_enkel_voor_beheerders(hass, coord, hass_ws_client, hass_client, hass_admin_user):
+    ws = await hass_ws_client(hass)
+    now = int(time.time())
+    msg = {"type": f"{DOMAIN}/share/create", "title": "T", "reason": "reden", "channels": [1], "start": now - 3600, "end": now - 3400, "viewers": ["Sam"]}
+    await ws.send_json({"id": 1, **msg})
+    r = await ws.receive_json()
+    assert r["success"] and len(r["result"]["keys"][0]["code"]) == 6
+    sid = r["result"]["share"]["id"]
+    await ready(coord, sid)
+    http = await hass_client()
+    ts = coord.shares.frames[sid][1][3]
+    assert (await http.get(f"/api/btechnics_vigi/dossier/{sid}/1/{ts + 2}")).status == 200
+    hass_admin_user.groups = []
+    for i, m in enumerate((msg, {"type": f"{DOMAIN}/share/list"}, {"type": f"{DOMAIN}/share/action", "share_id": sid, "action": "delete"}), 2):
+        await ws.send_json({"id": i, **m})
+        r = await ws.receive_json()
+        assert not r["success"] and r["error"]["code"] == "unauthorized"
+    assert (await http.get(f"/api/btechnics_vigi/dossier/{sid}/1/{ts}")).status == 403
+    assert sid in coord.shares.shares

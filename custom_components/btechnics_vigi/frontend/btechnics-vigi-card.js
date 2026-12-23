@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.6.2";
+const VIGI_VERSION = "0.7.0";
 
 // Oude video's echt loslaten: een verwijderde <video> met src blijft anders het bestand verder binnenhalen
 // en neemt bandbreedte van het volgende venster (test 30/10/2026: volgend bestand pas na 90 s geladen).
@@ -78,6 +78,13 @@ class BtechnicsVigiCard extends HTMLElement {
   async _init() {
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._stopTimers();
+    // links en codes blijven in dit tabblad staan als HA de pagina opnieuw opbouwt: de server kent ze niet meer
+    if (!this._dosKeys) {
+      let k = {};
+      try { k = JSON.parse(sessionStorage.getItem("btechnics_vigi_dos")) || {}; } catch (e) { /* geen opslag */ }
+      this._dosKeys = k.keys || {};
+      if (k.id && !this._tab) { this._tab = "dos"; this._dosId = k.id; }
+    }
     this._tab = this._tab || "live";
     const today = todayStr(this._tz);
     this._sel = this._sel || { channel: null, day: today, hour: null };
@@ -122,13 +129,20 @@ class BtechnicsVigiCard extends HTMLElement {
       await this._loadEvents();
       this._drawDay();
     }, 30000);
+    // dossiers: voortgang en nieuwe aanduidingen, niet terwijl er iets ingevuld of bevestigd wordt
+    this._dosT = setInterval(() => {
+      if (this._tab !== "dos" || this._dosNew || document.hidden || !this._admin) return;
+      const b = this.shadowRoot.getElementById("body"), a = this.shadowRoot.activeElement;
+      if (b.querySelector("details[open]") || (a && b.contains(a) && a.tagName !== "BODY")) return;
+      this._loadDos();
+    }, 10000);
     this._tickT = setInterval(() => this._tick(), 500);
   }
-  _stopTimers() { clearInterval(this._snapT); clearInterval(this._tickT); clearInterval(this._evT); this._snapT = this._tickT = this._evT = null; }
+  _stopTimers() { clearInterval(this._snapT); clearInterval(this._tickT); clearInterval(this._evT); clearInterval(this._dosT); this._snapT = this._tickT = this._evT = null; }
 
   _shell() {
     const r = this.shadowRoot;
-    const tabs = [["live", "Live"]].concat(this._admin ? [["rec", "Opnames"]] : []);
+    const tabs = [["live", "Live"]].concat(this._admin ? [["rec", "Opnames"], ["dos", "Dossiers"]] : []);
     r.innerHTML = `<style>${CSS}</style><ha-card>
       <div class="top"><div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${this._tab === k ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
       <span class="topr"><button class="helpb ${this._help ? "on" : ""}" id="helpb" title="Handleiding">? Handleiding</button><span class="ver">Btechnics VIGI ${VIGI_VERSION}</span></span></div>
@@ -149,7 +163,7 @@ class BtechnicsVigiCard extends HTMLElement {
       this._shell();
     }));
     if (!this._ready) return;
-    if (this._tab === "rec" && this._admin) this._renderRec(); else this._renderLive();
+    if (this._tab === "rec" && this._admin) this._renderRec(); else if (this._tab === "dos" && this._admin) this._renderDos(); else this._renderLive();
   }
 
   _chName(ch) { const c = (this._channels || []).find((x) => x.channel === ch); return c ? c.name : `Kanaal ${ch}`; }
@@ -296,6 +310,185 @@ class BtechnicsVigiCard extends HTMLElement {
     p.url = this._hass.hassUrl ? this._hass.hassUrl(url) : new URL(url, location.origin).href;
     p.controls = true; p.muted = true; p.autoPlay = true; p.playsInline = true; p.allowExoPlayer = true;
     return p;
+  }
+
+  /* ================= Dossiers: een venster laten bekijken via een persoonlijke link (vraag Matthias 23/12/2026) ================= */
+  async _renderDos() {
+    const body = this.shadowRoot.getElementById("body");
+    body.innerHTML = `<div class="empty">Laden…</div>`;
+    await this._loadDos();
+  }
+
+  async _loadDos() {
+    try {
+      const r = await this._hass.callWS({ type: "btechnics_vigi/share/list" });
+      this._dos = r.shares; this._dosBase = r.base; this._dosErr = null;
+    } catch (e) { this._dosErr = e.message || e.code; }
+    if (this._tab === "dos") this._drawDos();
+  }
+
+  _drawDos() {
+    const body = this.shadowRoot.getElementById("body");
+    if (!body) return;
+    if (this._dosErr) { body.innerHTML = `<div class="err">Dossiers laden mislukt: ${esc(this._dosErr)}</div>`; return; }
+    const cur = (this._dos || []).find((s) => s.id === this._dosId);
+    if (this._dosNew) return this._drawDosNew(body);
+    if (cur) return this._drawDosOne(body, cur);
+    body.innerHTML = `<div class="dhead"><div class="sub">Laat barverantwoordelijken een tijdsvenster bekijken via een persoonlijke link, zonder download.</div>
+      <button class="prim" id="dnew">Nieuw dossier</button></div>
+      <div class="dlist">${(this._dos || []).map((s) => `<button class="ditem" data-id="${esc(s.id)}"><b>${esc(s.title)}</b>
+        <span class="sub">${esc(this._dosWin(s))}</span><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span>
+        <span class="sub">${s.viewers.length} ${s.viewers.length === 1 ? "kijker" : "kijkers"}, ${s.moments.length} ${s.moments.length === 1 ? "aanduiding" : "aanduidingen"}</span></button>`).join("")
+        || `<div class="empty">Nog geen dossiers.</div>`}</div>`;
+    body.querySelector("#dnew").addEventListener("click", () => { this._dosNew = true; this._drawDos(); });
+    body.querySelectorAll(".ditem").forEach((b) => b.addEventListener("click", () => { this._dosId = b.dataset.id; this._drawDos(); }));
+  }
+
+  _dayOf(sec) { const p = tzParts(sec * 1000, this._tz); return `${p.y}${pad(p.mo)}${pad(p.d)}`; }
+  _dosWin(s) { return `${dayLabel(this._dayOf(s.start), true)}, ${hm(s.start, this._tz)} tot ${hm(s.end, this._tz)} · ${s.channels.map((c) => c.name).join(", ")}`; }
+  _when(sec) { return `${dayLabel(this._dayOf(sec))} ${hm(sec, this._tz)}`; }
+  _dosState(s) {
+    if (!s.open) return s.state === "gestopt" ? "Gestopt" : "Vervallen";
+    const p = s.prep;
+    if (p.state === "bezig") return `Klaarzetten ${p.total ? Math.round((p.done / p.total) * 100) : 0} %`;
+    return p.state === "klaar" ? "Klaar" : "Probleem";
+  }
+
+  _drawDosNew(body) {
+    const d = this._sel.day, iso = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+    body.innerHTML = `<form class="dform" id="dform">
+      <div class="dhead"><h3>Nieuw dossier</h3></div>
+      <label>Titel, zichtbaar voor de kijkers<input name="title" maxlength="80" required placeholder="Bijvoorbeeld: diefstal aan de toog"></label>
+      <label>Reden, enkel voor jou en voor het register<textarea name="reason" maxlength="300" minlength="5" required></textarea></label>
+      <div class="dcols"><label>Dag<input type="date" name="day" value="${iso}" max="${todayStr(this._tz).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")}" required></label>
+        <label>Van<input type="time" name="from" value="23:00" required></label><label>Tot<input type="time" name="to" value="03:00" required></label>
+        <label>Vermoedelijk uur<input type="time" name="hint"></label></div>
+      <div class="sub" id="dwin"></div>
+      <fieldset><legend>Camera's</legend>${(this._channels || []).map((c) => `<label class="chk"><input type="checkbox" name="ch" value="${c.channel}"> ${esc(c.name)}</label>`).join("")}</fieldset>
+      <label>Kijkers, één naam per lijn. Iedereen krijgt een eigen link en code.<textarea name="viewers" rows="4" required></textarea></label>
+      <label class="kort">Links blijven geldig<select name="hours"><option value="24">1 dag</option><option value="72" selected>3 dagen</option><option value="168">7 dagen</option></select></label>
+      <div class="sub">Enkel voor eigen personeel van Trefpunt (camerawet, art. 9). Stuur geen link naar iemand die mogelijk zelf betrokken is.</div>
+      <div class="err" id="dferr" role="alert"></div>
+      <div class="drow"><button class="prim" type="submit">Dossier maken</button><button type="button" class="nav" id="dcancel">Annuleren</button></div></form>`;
+    const f = body.querySelector("#dform");
+    const win = () => {
+      const day = f.day.value.replace(/-/g, "");
+      if (day.length !== 8 || !f.from.value || !f.to.value) return null;
+      const at = (dd, v) => localToEpoch(+dd.slice(0, 4), +dd.slice(4, 6), +dd.slice(6, 8), +v.slice(0, 2), +v.slice(3, 5), this._tz);
+      const night = f.to.value <= f.from.value;
+      const start = at(day, f.from.value), end = at(night ? addDays(day, 1) : day, f.to.value);
+      let hint = null;
+      if (f.hint.value) { hint = at(day, f.hint.value); if (hint < start && night) hint = at(addDays(day, 1), f.hint.value); }
+      return { start, end, hint };
+    };
+    const show = () => {
+      const w = win(), n = f.querySelectorAll("[name=ch]:checked").length;
+      const el = body.querySelector("#dwin");
+      if (!w) { el.textContent = ""; return; }
+      const uren = ((w.end - w.start) / 3600) * n;
+      el.textContent = `Van ${this._when(w.start)} tot ${this._when(w.end)}.` + (n ? ` Klaarzetten duurt naar schatting ${dur(Math.ceil((uren * 3600) / 2.8 / 60) * 60)}, kijken kan al vanaf het eerste stuk.` : "")
+        + (w.hint && (w.hint < w.start || w.hint > w.end) ? " Het vermoedelijke uur valt buiten het venster." : "");
+    };
+    f.addEventListener("input", show); show();
+    body.querySelector("#dcancel").addEventListener("click", () => { this._dosNew = false; this._drawDos(); });
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const err = body.querySelector("#dferr"), b = f.querySelector(".prim"), w = win();
+      const channels = [...f.querySelectorAll("[name=ch]:checked")].map((x) => +x.value);
+      if (!channels.length) { err.textContent = "Kies minstens een camera."; return; }
+      b.disabled = true; err.textContent = "";
+      try {
+        const r = await this._hass.callWS({ type: "btechnics_vigi/share/create", title: f.title.value, reason: f.reason.value, channels, ...w,
+          hours: +f.hours.value, viewers: f.viewers.value.split("\n") });
+        this._dosNew = false; this._dosId = r.share.id;
+        this._gotKeys(r);
+        await this._loadDos();
+      } catch (e) { err.textContent = e.message || e.code; b.disabled = false; }
+    });
+  }
+
+  // link en code komen maar een keer: de server bewaart enkel een hash
+  _gotKeys(r) {
+    this._dosBase = r.base;
+    const root = (r.base || location.origin).replace(/\/$/, "");
+    for (const k of r.keys || []) this._dosKeys[k.viewer] = { link: `${root}/api/btechnics_vigi/kijk#${k.token}`, code: k.code };
+    this._keepDos();
+  }
+  _keepDos() { try { sessionStorage.setItem("btechnics_vigi_dos", JSON.stringify({ id: this._dosId, keys: this._dosKeys })); } catch (e) { /* geen opslag */ } }
+
+  _drawDosOne(body, s) {
+    const keys = this._dosKeys || {}, p = s.prep;
+    const seen = (v) => Object.entries(v.seen || {}).map(([ch, x]) => `${(s.channels.find((c) => c.channel === +ch) || {}).name || ch}: ${x.n} foto's tussen ${hm(x.from, this._tz)} en ${hm(x.to, this._tz)}`).join(", ");
+    const st = (v) => v.revoked ? "toegang gestopt" : v.fails_total >= 15 ? "geblokkeerd na foute codes" : v.accepted ? `bekeken sinds ${this._when(v.accepted)}` : v.opened ? "aangemeld" : "nog niet geopend";
+    const ms = s.moments.slice().sort((a, b) => a.ts - b.ts);
+    // aanduidingen van verschillende kijkers binnen 30 s op dezelfde camera horen samen
+    const same = (m) => new Set(ms.filter((x) => x.channel === m.channel && Math.abs(x.ts - m.ts) <= 30).map((x) => x.viewer)).size;
+    body.innerHTML = `<div class="dhead"><button class="nav" id="dback">‹ Alle dossiers</button><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span></div>
+      <h3>${esc(s.title)}</h3><div class="sub">${esc(this._dosWin(s))}</div><div class="sub">Reden: ${esc(s.reason)}</div>
+      <div class="sub">${s.open ? `Geldig tot ${this._when(s.expires)}, ${p.photos} foto's${p.total ? `, ${p.done} van ${p.total} delen klaar` : ""}` : `Gesloten op ${this._when(s.closed || s.expires)}, de foto's zijn gewist`}</div>
+      ${s.open && p.error ? `<div class="err">${esc(p.error)} ${p.state !== "bezig" ? `<button class="nav" id="dagain">Opnieuw proberen</button>` : ""}</div>` : ""}
+      <h4>Aangeduide momenten</h4>
+      <div class="mlist">${ms.map((m) => `<div class="mom" data-id="${esc(m.id)}"><div class="mimg"><img alt="" hidden>${m.x != null ? `<i style="left:${m.x * 100}%;top:${m.y * 100}%"></i>` : ""}</div>
+        <div><b>${hms(m.ts, this._tz)}</b> ${esc((s.channels.find((c) => c.channel === m.channel) || {}).name)}<div class="sub">${esc(m.name)}${same(m) > 1 ? `, door ${same(m)} kijkers aangeduid` : ""}</div>
+        <div class="note">${esc(m.note)}</div><button class="nav mplay">Video bekijken</button></div></div>`).join("") || `<div class="sub">Nog niets aangeduid.</div>`}</div>
+      <h4>Kijkers</h4>
+      ${s.viewers.some((v) => keys[v.id]) ? `<div class="keywarn">Kopieer de links en codes nu, na het sluiten van dit tabblad zijn ze weg. Stuur de code apart van de link.</div>` : ""}
+      <div class="vlist">${s.viewers.map((v) => `<div class="vw" data-id="${esc(v.id)}"><div class="vtop"><b>${esc(v.name)}</b><span class="sub">${esc(st(v))}</span></div>
+        ${seen(v) ? `<div class="sub">${esc(seen(v))}</div>` : ""}
+        ${keys[v.id] && s.open && !v.revoked ? `<div class="keys"><code>${esc(keys[v.id].link)}</code><div class="drow"><button class="nav" data-copy="link">Link kopiëren</button><button class="nav" data-copy="code">Code ${esc(keys[v.id].code)} kopiëren</button></div></div>` : ""}
+        <div class="drow">${s.open ? `<button class="nav" data-act="renew">Nieuwe link</button>${v.revoked ? "" : `<button class="nav" data-act="revoke">Toegang stoppen</button>`}` : ""}</div>
+        ${v.log.length ? `<details><summary>Logboek</summary>${v.log.slice(-40).reverse().map((l) => `<div class="sub">${esc(this._when(l[0]))} ${esc(l[1])}</div>`).join("")}</details>` : ""}</div>`).join("")}</div>
+      ${s.open ? `<form class="drow" id="dadd"><input name="name" maxlength="60" placeholder="Naam van een extra kijker" aria-label="Naam van een extra kijker" required><button class="nav" type="submit">Toevoegen</button></form>` : ""}
+      <div class="err" id="doerr" role="alert"></div>
+      <div class="drow dend">${s.open ? `<button class="nav" data-s="close">Dossier stoppen</button>` : `<button class="nav" data-s="delete">Verslag verwijderen</button>`}</div>`;
+    const $ = (q) => body.querySelector(q);
+    const act = async (action, extra) => {
+      try {
+        const r = await this._hass.callWS({ type: "btechnics_vigi/share/action", share_id: s.id, action, ...extra });
+        this._gotKeys(r);
+        if (!r.share) this._dosId = null;
+        await this._loadDos();
+      } catch (e) { const er = this.shadowRoot.getElementById("doerr"); if (er) er.textContent = e.message || e.code; }
+    };
+    $("#dback").addEventListener("click", () => { this._dosId = null; this._keepDos(); this._loadDos(); });
+    if ($("#dagain")) $("#dagain").addEventListener("click", () => act("restart"));
+    if ($("#dadd")) $("#dadd").addEventListener("submit", (e) => { e.preventDefault(); act("add", { name: e.target.name.value }); });
+    // stoppen en verwijderen kan niet ongedaan gemaakt worden: tweede klik bevestigt
+    body.querySelectorAll("[data-s],[data-act]").forEach((b) => b.addEventListener("click", () => {
+      if (!b._sure) { b._sure = true; const t = b.textContent; b.textContent = b.dataset.s === "close" ? "Zeker? De foto's worden gewist" : "Zeker? Klik nog eens"; setTimeout(() => { b._sure = false; b.textContent = t; }, 4000); return; }
+      if (b.dataset.s) act(b.dataset.s); else act(b.dataset.act, { viewer: b.closest(".vw").dataset.id });
+    }));
+    body.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+      const txt = keys[b.closest(".vw").dataset.id][b.dataset.copy], t = b.textContent;
+      try { await navigator.clipboard.writeText(txt); b.textContent = "Gekopieerd"; } catch (e) { b.textContent = "Kopiëren lukt niet, selecteer de tekst"; }
+      setTimeout(() => { b.textContent = t; }, 2000);
+    }));
+    body.querySelectorAll(".mom").forEach((el) => {
+      const m = ms.find((x) => x.id === el.dataset.id);
+      el.querySelector(".mplay").addEventListener("click", () => this._momPlay(m));
+      if (s.open) this._momImg(el, s, m);
+    });
+  }
+
+  async _momImg(el, s, m) {
+    try {
+      const r = await this._hass.fetchWithAuth(`/api/btechnics_vigi/dossier/${s.id}/${m.channel}/${m.ts}`);
+      if (!r.ok) return;
+      const img = el.querySelector("img"), url = URL.createObjectURL(await r.blob());
+      img.onload = () => URL.revokeObjectURL(url);
+      img.src = url; img.hidden = false;
+    } catch (e) { /* zonder foto */ }
+  }
+
+  // naar de gewone opnames, 10 s voor het aangeduide moment: daar kan je spoelen en het fragment bewaren als bewijs
+  async _momPlay(m) {
+    const day = this._dayOf(m.ts);
+    this._sel = { channel: m.channel, day, hour: null };
+    this._cal = { y: +day.slice(0, 4), m: +day.slice(4, 6) };
+    this._tab = "rec";
+    this._shell();
+    for (let i = 0; i < 150 && this._segDay !== `${m.channel}/${day}`; i++) await new Promise((r) => setTimeout(r, 200));
+    if (this._tab === "rec" && this._sel.channel === m.channel && this._sel.day === day) this._playAt(m.ts - 10);
   }
 
   /* ================= Opnames ================= */
@@ -453,7 +646,7 @@ class BtechnicsVigiCard extends HTMLElement {
   async _loadDay() {
     const ch = this._sel.channel, day = this._sel.day;
     const req = (this._segReq = (this._segReq || 0) + 1);
-    this._segs = [];
+    this._segs = []; this._segDay = null;
     this._drawDay("Opnames zoeken…");
     if (ch == null) return;
     try {
@@ -462,6 +655,7 @@ class BtechnicsVigiCard extends HTMLElement {
       this._segs = r.segments || [];
       await this._loadEvents();
       if (req !== this._segReq) return;
+      this._segDay = `${ch}/${day}`;
       this._drawDay();
     } catch (e) {
       if (req === this._segReq) this._drawDay("Zoeken mislukt: " + (e.message || e.code));
@@ -1026,6 +1220,11 @@ ${admin ? `<h4>Opnames terugkijken</h4>
 <li>In een uur staan de meldingen ook als lijst: klik erop om af te spelen vanaf 5 s ervoor.</li>
 <li>Per camera zijn er sensoren (beweging, persoon, voertuig) voor automatisaties, en het event <code>btechnics_vigi_event</code>.</li>
 <li>Markeringen bestaan pas vanaf het moment dat de meldingen aanstaan en blijven 14 dagen bewaard.</li></ul>
+<h4>Dossiers</h4>
+<ul><li>Laat barverantwoordelijken een tijdsvenster bekijken zonder account. Je kiest camera's, venster en kijkers; iedereen krijgt een eigen link en code.</li>
+<li>Ze zien foto's om de 5 à 6 seconden met hun naam erin, en duiden het moment aan. Downloaden kan niet; een schermopname valt niet te beletten.</li>
+<li>Video bekijken bij een aanduiding brengt je naar de opname zelf. Daar bewaar je het fragment met Download.</li>
+<li>Bij stoppen of vervallen worden de foto's gewist. Het verslag blijft 90 dagen.</li></ul>
 <h4>Privacy</h4>
 <ul><li>Opnames zijn enkel zichtbaar voor de rollen Superadmin en Admin. Beelden zijn persoonsgegevens: bekijk en deel ze enkel met een geldige reden (camerawet).</li></ul>` : `<p>Opnames terugkijken kan enkel voor beheerders.</p>`}`;
 
@@ -1133,6 +1332,24 @@ button { font:inherit; color:var(--primary-text-color); }
 .sp.on { background:var(--primary-color); border-color:var(--primary-color); color:var(--text-primary-color, #fff); }
 .dl { border-color:#ED6928 !important; color:#ED6928 !important; }
 .auto { display:flex; gap:4px; align-items:center; font-size:.85rem; }
+h3 { margin:0; font-size:1.15rem; } h4 { margin:18px 0 8px; font-size:1rem; }
+.dhead, .drow, .vtop { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; } .dhead { justify-content:space-between; margin-bottom:12px; }
+.dform .nav { min-height:40px; }
+.prim { border:none; border-radius:8px; min-height:40px; padding:0 16px; cursor:pointer; background:var(--primary-color); color:var(--text-primary-color, #fff); } .prim:disabled { opacity:.5; }
+.dlist, .vlist, .mlist { display:grid; gap:8px; } .mlist { grid-template-columns:repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.ditem { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; text-align:left; background:none; border:1px solid var(--divider-color); border-radius:10px; padding:10px 12px; cursor:pointer; }
+.ditem .sub:first-of-type { grid-column:1; } .ditem .dst { grid-column:2; grid-row:1; }
+.dst { font-size:.85rem; font-weight:600; border:1px solid var(--primary-color); border-radius:12px; padding:2px 10px; white-space:nowrap; } .dst.uit { border-color:var(--divider-color); color:var(--secondary-text-color); }
+.dform { display:grid; gap:14px; max-width:680px; } .dform label { display:grid; gap:4px; font-size:.9rem; } .dform .chk { display:flex; align-items:center; gap:8px; min-height:36px; }
+.dform fieldset { border:1px solid var(--divider-color); border-radius:8px; padding:6px 12px; display:flex; flex-wrap:wrap; gap:0 18px; margin:0; }
+.dform .kort { max-width:200px; } .dcols { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:12px; }
+.dform input:not([type=checkbox]), .dform textarea, .dform select, #dadd input { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px 10px; min-height:40px; width:100%; box-sizing:border-box; }
+#dadd { margin-top:10px; } #dadd input { width:auto; flex:1 1 200px; max-width:340px; }
+.vw, .mom { border:1px solid var(--divider-color); border-radius:10px; padding:10px 12px; display:grid; gap:6px; } .mom { grid-template-columns:140px minmax(0,1fr); gap:12px; align-items:start; }
+.mimg { position:relative; aspect-ratio:16/9; background:#111; border-radius:6px; overflow:hidden; } .mimg img { width:100%; height:100%; object-fit:cover; display:block; } .mimg img[hidden] { display:none; }
+.mimg i { position:absolute; width:18px; height:18px; margin:-9px 0 0 -9px; border:3px solid #ED6928; border-radius:50%; box-sizing:border-box; box-shadow:0 0 0 1px #000; }
+.note { overflow-wrap:anywhere; margin:4px 0; } .keys { display:grid; gap:8px; background:var(--secondary-background-color); border-radius:8px; padding:8px 10px; } .keys code { overflow-wrap:anywhere; font-size:.8rem; user-select:all; }
+.keywarn { margin:0 0 8px; font-weight:600; } .dend { margin-top:18px; }
 @media (max-width: 760px) {
   ha-card { padding:10px; }
   .grid { grid-template-columns:1fr; }

@@ -128,7 +128,7 @@ async def test_meldingen_van_de_recorder(hass, via_fake, hass_client_no_auth, ha
     import time
     from unittest.mock import patch
     from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-    await __import__("homeassistant.setup", fromlist=["x"]).async_setup_component(hass, "http", {})
+    await __import__("homeassistant.setup", fromlist=["x"]).async_setup_component(hass, "websocket_api", {})   # brengt http mee; later kan geen adres meer bijkomen
     with patch("homeassistant.components.network.async_get_source_ip", return_value="192.168.6.138"):
         e = await _setup(hass)
         hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)

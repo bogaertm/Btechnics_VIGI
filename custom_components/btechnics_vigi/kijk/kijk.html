@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Camerabeelden bekijken</title>
+<style nonce="__NONCE__">
+:root { color-scheme:dark; --bg:#0d1518; --vlak:#17242a; --rand:#2f434b; --tekst:#eef3f4; --zacht:#a9babf; --accent:#F59E32; --rood:#ff9d8a; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html, body { margin:0; min-height:100%; background:var(--bg); color:var(--tekst); font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; padding:0 0 env(safe-area-inset-bottom); }
+button, input, textarea { font:inherit; color:inherit; }
+button { min-height:44px; min-width:44px; padding:0 14px; border:1px solid var(--rand); border-radius:10px; background:var(--vlak); cursor:pointer; }
+button:disabled { opacity:.45; cursor:default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, canvas:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+button.hoofd { background:var(--accent); border-color:var(--accent); color:#1d1200; font-weight:650; }
+input, textarea { width:100%; padding:10px 12px; border:1px solid var(--rand); border-radius:10px; background:#0a1012; -webkit-user-select:text; user-select:text; }
+label { display:block; margin:0 0 6px; font-weight:600; }
+h1 { font-size:1.25rem; line-height:1.25; margin:0; text-wrap:balance; }
+h2 { font-size:1rem; margin:0 0 8px; }
+.zacht { color:var(--zacht); font-size:.9rem; }
+.fout { color:var(--rood); min-height:1.45em; margin:10px 0 0; }
+.poort { max-width:26rem; margin:0 auto; padding:max(48px, 12vh) 20px 32px; }
+.poort p { margin:10px 0 20px; }
+.poort ol { margin:12px 0 20px; padding-left:22px; } .poort li { margin:0 0 10px; }
+.poort .hoofd { width:100%; margin-top:14px; }
+#code { font-size:1.7rem; letter-spacing:.35em; text-align:center; font-variant-numeric:tabular-nums; }
+.app { max-width:1100px; margin:0 auto; padding:12px 12px 32px; display:grid; gap:12px; grid-template-columns:minmax(0, 1fr); }
+.kop { display:flex; justify-content:space-between; gap:4px 16px; flex-wrap:wrap; align-items:baseline; }
+.rij { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.cams { flex-wrap:nowrap; overflow-x:auto; padding:3px; margin:-3px; }
+.cams button { white-space:nowrap; } .cams button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:650; }
+.zoek input { width:auto; flex:0 1 8.5rem; min-height:44px; } .zoek label { margin:0; }
+.beeld { position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:16/9; }
+canvas { width:100%; height:100%; display:block; touch-action:pan-y; }
+canvas.in { touch-action:none; }
+.klok { position:absolute; left:10px; top:8px; padding:2px 10px; border-radius:8px; background:rgba(0,0,0,.68); font-size:1.25rem; font-weight:650; font-variant-numeric:tabular-nums; pointer-events:none; }
+.wacht { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; color:var(--zacht); pointer-events:none; }
+.wacht.op { inset:auto 0 0; padding:6px 12px; background:rgba(0,0,0,.72); color:var(--tekst); font-size:.9rem; }
+.wacht:empty { display:none; }
+.zoomuit { position:absolute; right:8px; top:8px; background:rgba(0,0,0,.68); }
+.lijn { position:relative; padding:14px 0 20px; }
+.lijn input { appearance:none; -webkit-appearance:none; width:100%; height:44px; margin:0; padding:0; border:0; background:none; position:relative; z-index:2; cursor:pointer; touch-action:pan-y; }
+.lijn input::-webkit-slider-thumb { -webkit-appearance:none; width:26px; height:40px; border-radius:8px; background:var(--accent); border:3px solid var(--bg); }
+.lijn input::-moz-range-thumb { width:22px; height:36px; border-radius:8px; background:var(--accent); border:3px solid var(--bg); }
+#balk { position:absolute; left:13px; right:13px; top:28px; height:16px; border-radius:4px; background:#223238; overflow:hidden; pointer-events:none; width:calc(100% - 26px); }
+.uren { position:absolute; left:13px; right:13px; bottom:0; height:18px; font-size:.8rem; color:var(--zacht); font-variant-numeric:tabular-nums; }
+.uren span { position:absolute; transform:translateX(-50%); white-space:nowrap; } .uren span:first-child { transform:none; } .uren span:last-child { transform:translateX(-100%); }
+.knoppen { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px; } .knoppen button { padding:0 2px; font-size:.85rem; }
+.paneel { border:1px solid var(--rand); border-radius:12px; background:var(--vlak); padding:14px; }
+.paneel .rij { margin-top:12px; } .paneel textarea { min-height:76px; resize:vertical; }
+.velden { display:grid; gap:12px; margin-top:12px; } #mtijd { max-width:11rem; }
+.mijn { list-style:none; margin:0; padding:0; } .mijn li { display:flex; gap:10px; align-items:center; border-top:1px solid var(--rand); padding:6px 0; }
+.mijn .naar { flex:1; min-width:0; text-align:left; border:0; background:none; padding:4px 0; overflow-wrap:anywhere; }
+@media (min-width:800px) { .knoppen { max-width:640px; } }
+</style>
+</head>
+<body>
+<main>
+<section class="poort" id="p-wacht"><p class="zacht" id="wachttekst">Even laden…</p></section>
+
+<section class="poort" id="p-code" hidden>
+  <h1>Camerabeelden bekijken</h1>
+  <p class="zacht">Geef de code van 6 cijfers in die je apart kreeg. De link werkt daarna enkel nog op dit toestel.</p>
+  <form id="f-code">
+    <label for="code">Code</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+    <button class="hoofd" type="submit">Openen</button>
+    <p class="fout" id="codefout" role="alert"></p>
+  </form>
+</section>
+
+<section class="poort" id="p-regels" hidden>
+  <h1 id="regelkop"></h1>
+  <p>Op deze beelden staan mensen herkenbaar in beeld. Daarom gelden deze afspraken:</p>
+  <ol>
+    <li>Je bekijkt de beelden alleen, en enkel om dit feit op te helderen.</li>
+    <li>Je vertelt er niets over verder. De camerawet (art. 9) legt je discretieplicht op.</li>
+    <li>Je maakt geen schermopname, foto of film van het scherm. Je naam staat in elk beeld.</li>
+    <li>Wat je bekijkt en aanduidt, wordt bijgehouden.</li>
+  </ol>
+  <button class="hoofd" id="akkoord">Ik ga akkoord en bekijk de beelden</button>
+  <p class="fout" id="regelfout" role="alert"></p>
+</section>
+
+<section class="app" id="p-app" hidden>
+  <header class="kop"><h1 id="titel"></h1><span class="zacht" id="geldig"></span></header>
+  <form class="rij zoek" id="f-zoek">
+    <label for="omstreeks">Wanneer gebeurde het ongeveer?</label>
+    <input type="time" id="omstreeks" required><button type="submit">Ga naar dit uur</button>
+  </form>
+  <div class="rij cams" id="cams" role="group" aria-label="Camera"></div>
+  <div class="beeld"><canvas id="doek" width="1280" height="720" tabindex="0" aria-label="Camerabeeld"></canvas>
+    <div class="klok" id="klok"></div><div class="wacht" id="melding"></div>
+    <button class="zoomuit" id="zoomuit" hidden>Heel beeld</button></div>
+  <div class="lijn"><canvas id="balk" height="16" aria-hidden="true"></canvas>
+    <input type="range" id="schuif" min="0" step="1" aria-label="Tijdstip"><div class="uren" id="uren"></div></div>
+  <div class="knoppen">
+    <button data-stap="-60">−1 min</button><button data-foto="-1">Vorige</button>
+    <button id="speel">Afspelen</button><button data-foto="1">Volgende</button><button data-stap="60">+1 min</button>
+  </div>
+  <button class="hoofd" id="dit">Dit is het moment</button>
+  <section class="paneel" id="duid" hidden>
+    <h2>Moment aanduiden</h2>
+    <p class="zacht" id="duidtip">Tik in het beeld op de persoon of de plaats. Dat hoeft niet, maar het helpt.</p>
+    <form id="f-duid" class="velden">
+      <div><label for="mtijd">Tijdstip</label><input type="time" step="1" id="mtijd" required></div>
+      <div><label for="mnota">Wat zag je?</label><textarea id="mnota" maxlength="500" placeholder="Bijvoorbeeld: persoon met rode trui neemt de kassa mee"></textarea></div>
+      <div class="rij"><button class="hoofd" type="submit">Bewaren</button><button type="button" id="duidweg">Annuleren</button></div>
+      <p class="fout" id="duidfout" role="alert"></p>
+    </form>
+  </section>
+  <section id="mijnvak" hidden><h2>Wat je aanduidde</h2><ul class="mijn" id="mijn"></ul></section>
+  <p class="zacht" id="stand" role="status"></p>
+</section>
+</main>
+<script nonce="__NONCE__">
+"use strict";
+const $ = (id) => document.getElementById(id);
+const token = location.hash.slice(1);
+const API = "/api/btechnics_vigi/kijk/";
+let S = null, cam = 0, t = 0, speelt = null, punt = null, duiden = false, zoom = { k: 1, x: 0, y: 0 };
+const cache = new Map();          // foto's in het geheugen, max 80
+const bezig = new Map();
+
+async function post(actie, data) {
+  const r = await fetch(API + actie, { method: "POST", credentials: "same-origin", cache: "no-store",
+    headers: { "Content-Type": "application/json", "X-Kijk": token }, body: JSON.stringify(data || {}) });
+  if (actie === "foto" && r.ok) return r.blob();
+  let j = {};
+  try { j = await r.json(); } catch (e) { /* geen json */ }
+  if (!r.ok) { const f = new Error(j.error || "Er ging iets mis. Probeer opnieuw."); f.info = j; f.status = r.status; throw f; }
+  return j;
+}
+function toon(id) { for (const s of ["p-wacht", "p-code", "p-regels", "p-app"]) $(s).hidden = s !== id; }
+function weg(tekst) { stop(); cache.clear(); S = null; $("wachttekst").textContent = tekst; toon("p-wacht"); }
+
+/* ---- tijd: altijd de tijd van de camera, ook op een toestel in een andere tijdzone ---- */
+const fmt = (sec, o) => new Intl.DateTimeFormat("nl-BE", { timeZone: S.tz, hourCycle: "h23", ...o }).format(new Date(sec * 1000));
+const uur = (sec) => fmt(sec, { hour: "2-digit", minute: "2-digit" }).replace(":", "u");
+const uurs = (sec) => fmt(sec, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const dag = (sec) => fmt(sec, { weekday: "short", day: "numeric", month: "short" });
+const secs = (sec) => uurs(sec).split(":").reduce((a, b) => a * 60 + +b, 0);
+// uur zonder datum naar het tijdstip in het venster dat het dichtst bij "bij" ligt
+function naarTijd(hms, bij) {
+  const p = hms.split(":").map(Number), w = p[0] * 3600 + p[1] * 60 + (p[2] || 0);
+  let best = null;
+  for (let d = -86400; d <= 86400; d += 86400) {
+    let k = S.start + (w - secs(S.start)) + d;
+    k += ((w - secs(k)) % 86400 + 86400 + 43200) % 86400 - 43200;      // nacht van zomer- of wintertijd
+    if (k >= S.start - 59 && k <= S.end && (best === null || Math.abs(k - bij) < Math.abs(best - bij))) best = k;
+  }
+  return best === null ? null : Math.max(S.start, best);
+}
+
+/* ---- foto's ---- */
+const kan = () => S.channels[cam];
+function index(tijd) {             // dichtste foto
+  const f = kan().frames, x = tijd - S.start;
+  if (!f.length) return -1;
+  let a = 0, b = f.length - 1;
+  while (a < b) { const m = (a + b) >> 1; if (f[m] < x) a = m + 1; else b = m; }
+  return a > 0 && x - f[a - 1] <= f[a] - x ? a - 1 : a;
+}
+function haal(ch, ts) {
+  const k = ch + "/" + ts;
+  if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); return Promise.resolve(v); }
+  if (bezig.has(k)) return bezig.get(k);
+  const p = post("foto", { channel: ch, ts }).then((b) => createImageBitmap(b)).then((b) => {
+    cache.set(k, b);
+    if (cache.size > 80) { const o = cache.keys().next().value; cache.get(o).close(); cache.delete(o); }
+    return b;
+  }).finally(() => bezig.delete(k));
+  bezig.set(k, p);
+  return p;
+}
+let vraag = 0, laatst = null, klaarzet = null;
+function teken(bm) {
+  const c = $("doek"), g = c.getContext("2d");
+  if (bm && (c.width !== bm.width || c.height !== bm.height)) { c.width = bm.width; c.height = bm.height; }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, c.width, c.height);
+  if (!bm || document.hidden) return;
+  g.setTransform(zoom.k, 0, 0, zoom.k, zoom.x, zoom.y);
+  g.drawImage(bm, 0, 0);
+  if (punt && duiden) {
+    g.lineWidth = 5 / zoom.k; const r = 38 / zoom.k;
+    for (const [kl, w] of [["#000", 9], ["#F59E32", 5]]) { g.strokeStyle = kl; g.lineWidth = w / zoom.k; g.beginPath(); g.arc(punt.x * c.width, punt.y * c.height, r, 0, 7); g.stroke(); }
+  }
+}
+async function ga(tijd, snel) {
+  t = Math.min(S.end, Math.max(S.start, tijd));
+  const i = index(t), n = ++vraag;
+  $("schuif").value = Math.round(t - S.start);
+  if (i < 0) { laatst = null; $("melding").classList.remove("op"); teken(null); $("klok").textContent = uurs(t); $("schuif").setAttribute("aria-valuetext", uurs(t)); $("melding").textContent = S.prep.state === "bezig" ? "De foto's van deze camera worden nog klaargezet." : "Geen beelden van deze camera."; return; }
+  const ts = S.start + kan().frames[i], ch = kan().channel;
+  $("klok").textContent = uurs(ts);
+  $("schuif").setAttribute("aria-valuetext", uurs(ts));
+  if (!duiden) $("mtijd").value = uurs(ts);
+  // ver van de dichtste foto: dit stuk is nog niet klaar of niet opgenomen
+  $("melding").textContent = Math.abs(ts - t) > 30 && !speelt ? (S.prep.state === "bezig" ? "Dit stuk is nog niet klaar. Je ziet het dichtste beeld." : "Hier is geen opname. Je ziet het dichtste beeld.") : "";
+  // tijdens het schuiven niet elke tussenliggende foto ophalen
+  if (snel && !cache.has(ch + "/" + ts)) { clearTimeout(klaarzet); klaarzet = setTimeout(() => n === vraag && laad(n, ch, ts, i), 90); return; }
+  return laad(n, ch, ts, i);
+}
+async function laad(n, ch, ts, i) {
+  try {
+    const bm = await haal(ch, ts);
+    if (n !== vraag || !S) return;
+    laatst = bm; teken(bm); $("melding").classList.add("op");
+    const f = kan().frames;
+    for (const k of [1, 2, 3, -1]) if (f[i + k] !== undefined) haal(ch, S.start + f[i + k]).catch(() => {});
+  } catch (e) { if (n === vraag) mis(e, "melding"); }
+}
+function mis(e, waar) {
+  if (e.info && e.info.gone) return weg(e.message);
+  if (e.info && e.info.code) { stop(); toon("p-code"); return; }
+  $(waar).textContent = e.status ? e.message : "Geen verbinding. Probeer opnieuw.";
+}
+
+/* ---- scherm ---- */
+function vul(d, eerst) {
+  S = d;
+  if (!d.accepted) { $("regelkop").textContent = d.title; toon("p-regels"); return; }
+  $("titel").textContent = d.title;
+  $("geldig").textContent = `${d.name}, link geldig tot ${dag(d.expires)} ${uur(d.expires)}`;
+  $("schuif").max = d.end - d.start;
+  const cs = $("cams"); cs.textContent = "";
+  d.channels.forEach((c, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = c.name; b.setAttribute("aria-pressed", i === cam);
+    b.onclick = () => { cam = i; punt = null; herzoom(); [...cs.children].forEach((x, j) => x.setAttribute("aria-pressed", j === i)); balk(); ga(t); }; cs.append(b); });
+  const u = $("uren"); u.textContent = "";
+  const L = d.end - d.start, stap = [300, 600, 900, 1800, 3600, 7200, 10800].find((x) => L / x <= 5) || 14400;
+  const merk = (sec) => { const s = document.createElement("span"); s.textContent = uur(sec); s.style.left = ((sec - d.start) / L) * 100 + "%"; u.append(s); };
+  merk(d.start);
+  for (let k = d.start + (stap - (secs(d.start) % stap)); k < d.end; k += stap) if (k - d.start > L * .17 && d.end - k > L * .17) merk(k);
+  merk(d.end);
+  const m = $("mijn"); m.textContent = "";
+  d.moments.slice().sort((a, b) => a.ts - b.ts).forEach((x) => {
+    const li = document.createElement("li"), a = document.createElement("button"), w = document.createElement("button");
+    a.className = "naar"; a.textContent = `${uurs(x.ts)}, ${(d.channels.find((c) => c.channel === x.channel) || {}).name}${x.note ? ": " + x.note : ""}`;
+    a.onclick = () => { cam = d.channels.findIndex((c) => c.channel === x.channel); vul(S); ga(x.ts); };
+    w.textContent = "Wissen"; w.setAttribute("aria-label", `Aanduiding van ${uurs(x.ts)} wissen`);
+    w.onclick = async () => { try { vul(await post("wis", { id: x.id })); } catch (e) { mis(e, "stand"); } };
+    li.append(a, w); m.append(li);
+  });
+  $("mijnvak").hidden = !d.moments.length;
+  const p = d.prep;
+  $("stand").textContent = p.state === "bezig" ? `Beelden klaarzetten: ${p.total ? Math.round((p.done / p.total) * 100) : 0} %. Je kan al kijken in wat klaar is.` : p.error || "";
+  toon("p-app");
+  balk();
+  if (eerst) { if (d.hint) $("omstreeks").value = uurs(d.hint).slice(0, 5); ga(d.hint || d.start); }
+}
+function balk() {
+  const c = $("balk"), g = c.getContext("2d"), L = S.end - S.start;
+  c.width = c.clientWidth * devicePixelRatio || 600;
+  g.fillStyle = "#5d8391";
+  for (const f of kan().frames) g.fillRect((f / L) * c.width, 0, Math.max(1, (7 / L) * c.width), c.height);
+  g.fillStyle = "#F59E32";
+  for (const m of S.moments) if (m.channel === kan().channel) g.fillRect(((m.ts - S.start) / L) * c.width - 2 * devicePixelRatio, 0, 4 * devicePixelRatio, c.height);
+}
+function stop() { clearInterval(speelt); speelt = null; $("speel").textContent = "Afspelen"; }
+function stapFoto(d) { const f = kan().frames, i = index(t); if (f[i + d] === undefined) return false; ga(S.start + f[i + d]); return true; }
+
+$("f-code").onsubmit = async (e) => { e.preventDefault(); const b = e.submitter || $("f-code").querySelector("button"); b.disabled = true; $("codefout").textContent = "";
+  try { vul(await post("open", { code: $("code").value }), true); } catch (x) { if (x.info && x.info.gone) weg(x.message); else $("codefout").textContent = x.message; $("code").select(); } finally { b.disabled = false; } };
+$("akkoord").onclick = async () => { try { vul(await post("accept"), true); } catch (e) { mis(e, "regelfout"); } };
+$("f-zoek").onsubmit = (e) => { e.preventDefault(); stop(); const k = naarTijd($("omstreeks").value, S.hint || t);
+  if (k === null) { $("stand").textContent = `Kies een uur tussen ${uur(S.start)} en ${uur(S.end)}.`; return; }
+  $("stand").textContent = ""; ga(k); post("hint", { ts: k }).catch(() => {}); };
+$("schuif").oninput = (e) => { stop(); ga(S.start + +e.target.value, true); };
+document.querySelectorAll("[data-stap]").forEach((b) => { b.onclick = () => { stop(); ga(t + +b.dataset.stap); }; });
+document.querySelectorAll("[data-foto]").forEach((b) => { b.onclick = () => { stop(); stapFoto(+b.dataset.foto); }; });
+$("speel").onclick = () => { if (speelt) return stop(); $("speel").textContent = "Pauze"; let vrij = true;
+  speelt = setInterval(async () => { if (!vrij) return; vrij = false; const f = kan().frames, i = index(t);
+    if (f[i + 1] === undefined) stop(); else await ga(S.start + f[i + 1]); vrij = true; }, 300); };
+$("dit").onclick = () => { if (index(t) < 0) { $("stand").textContent = "Wacht tot er beelden zijn van deze camera."; return; } stop(); duiden = true; punt = null; $("mtijd").value = uurs(S.start + kan().frames[index(t)]); $("duidfout").textContent = ""; $("duid").hidden = false; $("dit").hidden = true; teken(laatst); $("duid").scrollIntoView({ block: "nearest" }); };
+function duidDicht() { duiden = false; punt = null; $("duid").hidden = true; $("dit").hidden = false; $("mnota").value = ""; teken(laatst); }
+$("duidweg").onclick = duidDicht;
+$("f-duid").onsubmit = async (e) => { e.preventDefault(); const b = e.submitter; const k = naarTijd($("mtijd").value, t);
+  if (k === null) { $("duidfout").textContent = `Kies een tijdstip tussen ${uur(S.start)} en ${uur(S.end)}.`; return; }
+  if (b) b.disabled = true;
+  try { const d = await post("moment", { channel: kan().channel, ts: k, x: punt && punt.x, y: punt && punt.y, note: $("mnota").value }); duidDicht(); vul(d); $("stand").textContent = "Bewaard. Je verantwoordelijke kan dit nu zien."; }
+  catch (x) { mis(x, "duidfout"); } finally { if (b) b.disabled = false; } };
+
+/* ---- vergroten: knijpen, wiel of dubbel tikken; slepen verschuift ---- */
+const doek = $("doek"), vingers = new Map();
+let begin = null, tik = 0;
+const pos = (e) => { const r = doek.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * doek.width, y: ((e.clientY - r.top) / r.height) * doek.height }; };
+function zet(k, x, y) { k = Math.min(6, Math.max(1, k)); zoom = { k, x: Math.min(0, Math.max(doek.width * (1 - k), x)), y: Math.min(0, Math.max(doek.height * (1 - k), y)) }; doek.classList.toggle("in", k > 1); $("zoomuit").hidden = k === 1; teken(laatst); }
+function rond(p, k) { k = Math.min(6, Math.max(1, k)); zet(k, p.x - ((p.x - zoom.x) / zoom.k) * k, p.y - ((p.y - zoom.y) / zoom.k) * k); }
+function herzoom() { zet(1, 0, 0); }
+$("zoomuit").onclick = herzoom;
+doek.addEventListener("wheel", (e) => { e.preventDefault(); rond(pos(e), zoom.k * (e.deltaY < 0 ? 1.2 : 1 / 1.2)); }, { passive: false });
+doek.addEventListener("pointerdown", (e) => { vingers.set(e.pointerId, pos(e)); try { doek.setPointerCapture(e.pointerId); } catch (x) { /* al los */ } begin = { ...pos(e), t: Date.now(), z: { ...zoom }, ver: false, d: afstand() }; });
+function afstand() { const v = [...vingers.values()]; return v.length === 2 ? Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y) : 0; }
+doek.addEventListener("pointermove", (e) => { if (!vingers.has(e.pointerId) || !begin) return; const p = pos(e); vingers.set(e.pointerId, p);
+  if (vingers.size === 2 && begin.d) { const v = [...vingers.values()], m = { x: (v[0].x + v[1].x) / 2, y: (v[0].y + v[1].y) / 2 }; begin.ver = true; rond(m, begin.z.k * (afstand() / begin.d)); return; }
+  if (Math.hypot(p.x - begin.x, p.y - begin.y) > 14) begin.ver = true;
+  if (begin.ver && zoom.k > 1 && vingers.size === 1 && !begin.d) zet(zoom.k, begin.z.x + p.x - begin.x, begin.z.y + p.y - begin.y); });
+const los = (e) => { const had = vingers.delete(e.pointerId); if (!had || vingers.size || !begin) return; const b = begin; begin = null;
+  if (e.type !== "pointerup" || b.ver || Date.now() - b.t > 500) return;
+  if (duiden) { punt = { x: (b.x - zoom.x) / zoom.k / doek.width, y: (b.y - zoom.y) / zoom.k / doek.height }; $("duidtip").textContent = "Aangeduid. Tik ergens anders om te verplaatsen."; teken(laatst); return; }
+  if (Date.now() - tik < 350) { tik = 0; if (zoom.k > 1) herzoom(); else rond(b, 2.5); } else tik = Date.now(); };
+doek.addEventListener("pointerup", los); doek.addEventListener("pointercancel", los);
+document.addEventListener("contextmenu", (e) => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
+document.addEventListener("visibilitychange", () => { if (S && S.accepted) { if (document.hidden) stop(); teken(laatst); } });
+document.addEventListener("keydown", (e) => { if ($("p-app").hidden || /INPUT|TEXTAREA|BUTTON/.test(e.target.tagName)) return; if (e.key === "ArrowLeft") { stop(); stapFoto(-1); } else if (e.key === "ArrowRight") { stop(); stapFoto(1); } });
+addEventListener("resize", () => S && S.accepted && balk());
+addEventListener("hashchange", () => location.reload());
+
+// zolang er foto's bijkomen, of om te merken dat de toegang gestopt is
+setInterval(async () => { if (!S || !S.accepted || document.hidden || duiden || $("p-app").hidden) return;
+  try { const leeg = index(t) < 0, d = await post("info"); if (duiden) return; const boodschap = $("stand").textContent, was = S.prep.state; vul(d); if (d.prep.state !== "bezig" && was === d.prep.state) $("stand").textContent = boodschap; if (leeg) ga(t); }
+  catch (e) { if (e.info) mis(e, "stand"); } }, 15000);
+(async () => { if (!token) return weg("Deze link is niet volledig. Open de link opnieuw vanuit het bericht dat je kreeg.");
+  try { vul(await post("info"), true); } catch (e) { if (e.info && e.info.code) toon("p-code"); else weg(e.status ? e.message : "Geen verbinding. Vernieuw de pagina."); } })();
+</script>
+</body>
+</html>

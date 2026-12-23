@@ -15,3 +15,15 @@ Home Assistant-integratie voor een TP-Link VIGI NVR via de VIGI NVR OpenAPI (v1.
 - Handleiding in de kaart (knop ? Handleiding).
 - Verbinding per kanaal als binary_sensor. Camera-entiteiten optioneel (standaard uit).
 - Tests: `../venv/bin/python -m pytest -q` en `node tests/js/card.test.mjs`.
+
+Dossiers (v0.7.0)
+
+Een tijdsvenster laten bekijken door mensen zonder account, bijvoorbeeld om een feit op te helderen. In de kaart, tabblad Dossiers:
+
+1. Kies camera's, dag, venster (max. 12 uur, niet ouder dan een maand), reden en kijkers.
+2. Home Assistant maakt om de 5 à 6 seconden een foto van de opname. Wie zelf opnames bekijkt krijgt voorrang op de recorder.
+3. Elke kijker krijgt een eigen link en een code. De link hangt daarna vast aan dat toestel en vervalt vanzelf.
+4. De kijker zoekt in de foto's, met zijn naam erin gebrand, en duidt het moment aan. Er is geen download en geen video. Een schermopname kan niet belet worden.
+5. Bij stoppen of vervallen worden de foto's gewist. Het verslag (wie keek, wat werd aangeduid) blijft 90 dagen.
+
+Camerawet art. 9: enkel personen onder het gezag van de verantwoordelijke mogen de beelden zien, met discretieplicht.

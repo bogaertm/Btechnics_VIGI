@@ -1,0 +1,663 @@
+"""Dossiers: een tijdsvenster van een of meer camera's laten bekijken via een persoonlijke link (vraag Matthias 23/12/2026).
+
+Opzet:
+- de beheerder kiest camera's, venster en reden; hier worden er om de ca. 5 s foto's van gemaakt (enkel sleutelbeelden
+  decoderen, dat is licht genoeg voor de Pi). De recorder speelt altijd op normale snelheid en kent max 4 replays:
+  wie zelf opnames bekijkt krijgt voorrang (clips.py, _Slots), dan stopt hier een deel en begint later opnieuw;
+- elke kijker heeft een eigen link (geheim deel na de #, komt dus in geen enkel serverlogboek) en een code.
+  Link en code worden enkel als hash bewaard. Na de juiste code hangt de link vast aan dat toestel;
+- de naam van de kijker wordt in elke foto gebrand. Een schermopname beletten kan niet, terugvinden wel.
+Camerawet art. 9: enkel personen onder het gezag van de verantwoordelijke, met discretieplicht (bevestigen voor het
+eerste beeld). Art. 6: beelden zonder bewijswaarde max. 1 maand, dus een venster gaat niet verder terug.
+De foto's staan in een tijdelijke map (niet in de back-ups) en gaan weg bij stoppen of vervallen.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import io
+import logging
+import re
+import secrets
+import shutil
+import time
+from bisect import insort
+from datetime import datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .api import VigiError
+from .clips import _BUSY_RE, MIN_FREE_BYTES, _mask, split_pieces
+from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
+STEP_S = 4.5                       # minstens zoveel tussen twee foto's (sleutelbeelden komen om de 1 a 2 s)
+WIDTH = 1280
+PIECE_S = 120
+WORKERS = 3
+MAX_WINDOW_S = 12 * 3600
+MAX_CAMERA_S = 24 * 3600           # venster maal aantal camera's
+MAX_AGE_S = 31 * 86400
+MAX_BYTES = 3_000_000_000          # alle dossiers samen
+KEEP_CLOSED_S = 90 * 86400         # verslag (wie keek, aanduidingen) na het sluiten, zonder beelden
+MAX_VIEWERS = 25
+MAX_MOMENTS = 100                  # per kijker
+TRIES = 5                          # foute codes na elkaar, dan 15 min wachten
+LOCK_S = 15 * 60
+TRIES_TOTAL = 15                   # daarna enkel nog met een nieuwe link
+_NAME_RE = re.compile(r"[\x00-\x1f<>]")
+
+
+class ShareError(Exception):
+    """Fout met een boodschap voor de gebruiker."""
+
+
+def _h(txt: str) -> str:
+    return hashlib.sha256(txt.encode()).hexdigest()
+
+
+def _code_h(code: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", code.encode(), bytes.fromhex(salt), 60_000).hex()
+
+
+def _clean(txt, n: int) -> str:
+    return _NAME_RE.sub(" ", str(txt or "")).strip()[:n]
+
+
+@lru_cache(maxsize=16)
+def _overlay(size: tuple[int, int], text: str):
+    """Doorzichtige laag met de naam, schuin over het hele beeld."""
+    from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
+    w, h = size
+    font = ImageFont.load_default(max(16, w // 42))
+    side = int((w * w + h * h) ** 0.5) + 40
+    lay = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    tw = int(d.textlength(text, font=font)) + w // 10
+    dy = max(70, h // 5)
+    for row, y in enumerate(range(0, side, dy)):
+        for x in range(-(row % 2) * tw // 2, side, tw):
+            d.text((x, y), text, font=font, fill=(255, 255, 255, 80), stroke_width=1, stroke_fill=(0, 0, 0, 80))
+    lay = lay.rotate(24, resample=Image.Resampling.BILINEAR)
+    a, b = (side - w) // 2, (side - h) // 2
+    return lay.crop((a, b, a + w, b + h))
+
+
+def watermark(path: Path, text: str) -> bytes:
+    from PIL import Image  # noqa: PLC0415
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+    lay = _overlay(im.size, text)
+    im.paste(lay, (0, 0), lay)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=75)
+    return out.getvalue()
+
+
+class _Job:
+    """Plaats op de recorder vragen met de laagste voorrang (na bekijken en vooraf ophalen)."""
+    prio = 2
+
+
+class ShareManager:
+    def __init__(self, hass: HomeAssistant, coord, folder: Path) -> None:
+        self.hass = hass
+        self.coord = coord
+        self.folder = folder
+        self.shares: dict[str, dict] = {}
+        self.frames: dict[str, dict[int, list[int]]] = {}
+        self.prep: dict[str, dict] = {}          # voortgang: total, done, failed, state, error
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._running: list[tuple[float, asyncio.subprocess.Process, dict]] = []
+        self._store: Store = Store(hass, 1, f"{DOMAIN}.{coord.entry.entry_id}.dossiers", private=True)
+        self._bad: dict[str, list[float]] = {}
+        self._unsub = None
+        self._loaded = False
+
+    # ---------- opslag ----------
+    async def async_load(self) -> None:
+        self.shares = (await self._store.async_load() or {}).get("shares", {})
+        self._loaded = True
+        await self._tick()
+        for s in self.open_shares():
+            self._start_prep(s)
+        self._unsub = async_track_time_interval(self.hass, self._tick, timedelta(minutes=1))
+
+    async def stop_all(self) -> None:
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
+        for sid in list(self._tasks):
+            await self._stop_prep(sid)
+        if self._loaded:      # nooit een lege lijst over de bewaarde dossiers schrijven
+            await self._store.async_save(self._data())
+
+    @callback
+    def _data(self) -> dict:
+        return {"shares": self.shares}
+
+    @callback
+    def _save(self) -> None:
+        self._store.async_delay_save(self._data, 5)
+
+    def open_shares(self) -> list[dict]:
+        return [s for s in self.shares.values() if self.is_open(s)]
+
+    @staticmethod
+    def is_open(s: dict) -> bool:
+        return s["state"] == "open" and time.time() < s["expires"]
+
+    async def _tick(self, _now=None) -> None:
+        now = time.time()
+        for s in list(self.shares.values()):
+            if s["state"] == "open" and now >= s["expires"]:
+                await self.close(s["id"], "verlopen")
+            elif s["state"] != "open" and now - s.get("closed", now) > KEEP_CLOSED_S:
+                self.shares.pop(s["id"], None)
+                self._save()
+        # resten van dossiers die niet meer bestaan
+        keep = {s["id"] for s in self.open_shares()}
+        await self.hass.async_add_executor_job(self._sweep, keep)
+
+    def _sweep(self, keep: set[str]) -> None:
+        if self.folder.exists():
+            for d in self.folder.iterdir():
+                if d.name not in keep:
+                    shutil.rmtree(d, True)
+
+    # ---------- beheer ----------
+    async def create(self, user, *, title: str, reason: str, channels: list[int], start: int, end: int,
+                     hint: int | None, hours: int, viewers: list[str]) -> tuple[dict, list[dict]]:
+        if not self._loaded:
+            raise ShareError("Home Assistant start nog. Probeer over een minuut opnieuw.")
+        now = int(time.time())
+        title, reason = _clean(title, 80), _clean(reason, 300)
+        names = [n for n in dict.fromkeys(_clean(v, 60) for v in viewers) if n]
+        end = min(end, now - 10)
+        chans = [c for c in (self.coord.channel(ch) for ch in dict.fromkeys(channels)) if c]
+        if not title or len(reason) < 5:
+            raise ShareError("Vul een titel en een reden in.")
+        if not chans:
+            raise ShareError("Kies minstens een camera.")
+        if end - start < 60:
+            raise ShareError("Het venster moet minstens een minuut duren en in het verleden liggen.")
+        if end - start > MAX_WINDOW_S or (end - start) * len(chans) > MAX_CAMERA_S:
+            raise ShareError("Te groot: maximaal 12 uur, en 24 uur beeld voor alle camera's samen.")
+        if start < now - MAX_AGE_S:
+            raise ShareError("Beelden ouder dan een maand kunnen niet gedeeld worden (camerawet art. 6).")
+        if not names:
+            raise ShareError("Vul minstens een kijker in.")
+        if len(names) > MAX_VIEWERS:
+            raise ShareError(f"Maximaal {MAX_VIEWERS} kijkers per dossier.")
+        sid = secrets.token_hex(6)
+        share = {"id": sid, "title": title, "reason": reason, "start": int(start), "end": int(end),
+                 "channels": [{"channel": c["channel"], "name": c["name"]} for c in chans],
+                 "hint": int(hint) if hint and start <= hint <= end else None, "created": now,
+                 "created_by": user.name or user.id, "expires": now + max(1, min(hours, 14 * 24)) * 3600,
+                 "state": "open", "viewers": [], "moments": []}
+        keys = []
+        for n in names:
+            v, key = await self._new_viewer(n)
+            share["viewers"].append(v)
+            keys.append(key)
+        self.shares[sid] = share
+        await self._store.async_save(self._data())
+        self._audit(f"dossier \"{title}\" gemaakt door {share['created_by']} voor {', '.join(names)}")
+        self._start_prep(share)
+        return share, keys
+
+    async def _new_viewer(self, name: str) -> tuple[dict, dict]:
+        v = {"id": secrets.token_hex(5), "name": name, "seen": {}, "log": []}
+        return v, await self._new_key(v)
+
+    async def _new_key(self, v: dict) -> dict:
+        """Nieuwe link en code; de vorige vervallen meteen. Enkel de hashes blijven bewaard."""
+        token, code, salt = secrets.token_urlsafe(24), f"{secrets.randbelow(10**6):06d}", secrets.token_hex(16)
+        v.update(token=_h(token), salt=salt, code=await self.hass.async_add_executor_job(_code_h, code, salt),
+                 fails=0, fails_total=0, locked=0, session=None, revoked=False)
+        return {"viewer": v["id"], "name": v["name"], "token": token, "code": code}
+
+    def get(self, sid: str) -> dict:
+        s = self.shares.get(sid)
+        if not s:
+            raise ShareError("Dit dossier bestaat niet meer.")
+        return s
+
+    def _viewer(self, s: dict, vid: str) -> dict:
+        v = next((v for v in s["viewers"] if v["id"] == vid), None)
+        if not v:
+            raise ShareError("Deze kijker bestaat niet.")
+        return v
+
+    async def add_viewer(self, sid: str, name: str) -> dict:
+        s = self.get(sid)
+        name = _clean(name, 60)
+        if not self.is_open(s):
+            raise ShareError("Dit dossier is gesloten.")
+        if not name or any(v["name"] == name for v in s["viewers"]):
+            raise ShareError("Vul een naam in die nog niet in de lijst staat.")
+        if len(s["viewers"]) >= MAX_VIEWERS:
+            raise ShareError(f"Maximaal {MAX_VIEWERS} kijkers per dossier.")
+        v, key = await self._new_viewer(name)
+        s["viewers"].append(v)
+        await self._store.async_save(self._data())
+        return key
+
+    async def renew(self, sid: str, vid: str) -> dict:
+        s = self.get(sid)
+        if not self.is_open(s):
+            raise ShareError("Dit dossier is gesloten.")
+        v = self._viewer(s, vid)
+        key = await self._new_key(v)
+        self._log(v, "nieuwe link en code")
+        await self._store.async_save(self._data())
+        return key
+
+    async def revoke(self, sid: str, vid: str) -> None:
+        v = self._viewer(self.get(sid), vid)
+        v["revoked"], v["session"] = True, None
+        self._log(v, "toegang gestopt")
+        await self._store.async_save(self._data())
+
+    async def close(self, sid: str, state: str = "gestopt") -> None:
+        s = self.get(sid)
+        if s["state"] == "open":
+            s["state"], s["closed"] = state, int(time.time())
+            for v in s["viewers"]:
+                v["session"] = None
+            self._audit(f"dossier \"{s['title']}\" {state}, foto's gewist")
+        await self._stop_prep(sid)
+        self.frames.pop(sid, None)
+        self.prep.pop(sid, None)
+        await self.hass.async_add_executor_job(shutil.rmtree, str(self.folder / sid), True)
+        await self._store.async_save(self._data())
+
+    async def delete(self, sid: str) -> None:
+        await self.close(sid)
+        self.shares.pop(sid, None)
+        await self._store.async_save(self._data())
+
+    def admin_view(self, s: dict) -> dict:
+        """Voor de kaart: alles behalve de hashes."""
+        hide = ("token", "salt", "code", "session")
+        return {**{k: v for k, v in s.items() if k != "viewers"}, "open": self.is_open(s),
+                "viewers": [{**{k: x for k, x in v.items() if k not in hide}, "device": bool(v.get("session"))}
+                            for v in s["viewers"]],
+                "prep": self.progress(s["id"])}
+
+    def progress(self, sid: str) -> dict:
+        p = self.prep.get(sid) or {}
+        return {"state": p.get("state", "gesloten"), "total": p.get("total", 0), "done": p.get("done", 0),
+                "failed": p.get("failed", 0), "error": p.get("error"),
+                "photos": sum(len(x) for x in self.frames.get(sid, {}).values())}
+
+    # ---------- logboek ----------
+    @callback
+    def _log(self, v: dict, what: str) -> None:
+        v["log"] = (v["log"] + [[int(time.time()), what]])[-300:]
+        self._save()
+
+    @callback
+    def _audit(self, msg: str) -> None:
+        _LOGGER.info("Btechnics VIGI: %s", msg)
+        try:
+            from homeassistant.components.logbook import async_log_entry  # noqa: PLC0415
+            async_log_entry(self.hass, "Btechnics VIGI", msg, DOMAIN)
+        except Exception:  # noqa: BLE001  logboek niet geladen
+            pass
+
+    def _notify(self, sid: str, msg: str) -> None:
+        # zonder titel, naam of tijdstip: elke gebruiker van HA ziet deze melding
+        from homeassistant.components.persistent_notification import async_create  # noqa: PLC0415
+        async_create(self.hass, msg + " Open Camera's, tabblad Dossiers.", "Camerabeelden", f"{DOMAIN}_{sid}")
+
+    # ---------- toegang van een kijker ----------
+    def throttled(self, ip: str | None) -> bool:
+        """Onbekende links proberen: max 20 per 10 min per adres."""
+        now = time.time()
+        for k in [k for k, x in self._bad.items() if x[-1] < now - 600]:
+            self._bad.pop(k)
+        return len([t for t in self._bad.get(ip or "", []) if t > now - 600]) >= 20
+
+    def find(self, token: str) -> tuple[dict, dict] | None:
+        th = _h(token or "")
+        for s in self.open_shares():
+            for v in s["viewers"]:
+                if secrets.compare_digest(v["token"], th) and not v["revoked"]:
+                    return s, v
+        return None
+
+    def bad_token(self, ip: str | None) -> None:
+        self._bad.setdefault(ip or "", []).append(time.time())
+        self._bad[ip or ""] = self._bad[ip or ""][-40:]
+
+    async def unlock(self, s: dict, v: dict, code: str) -> str:
+        """Code nakijken. Geeft het geheim voor de cookie; de link hangt dan vast aan dit toestel."""
+        now = time.time()
+        if v["fails_total"] >= TRIES_TOTAL:
+            raise ShareError("Te veel foute codes. Vraag een nieuwe link.")
+        if v["locked"] > now:
+            raise ShareError(f"Te veel foute codes. Probeer opnieuw over {int((v['locked'] - now) // 60) + 1} minuten.")
+        # eerst tellen, dan rekenen: gelijktijdige pogingen komen anders samen voorbij de grens
+        v["fails"] += 1
+        v["fails_total"] += 1
+        if v["fails"] >= TRIES:
+            v["locked"], v["fails"] = now + LOCK_S, 0
+        salt = v["salt"]
+        got = await self.hass.async_add_executor_job(_code_h, re.sub(r"\D", "", str(code))[:6], salt)
+        if v["salt"] != salt or v["revoked"] or not secrets.compare_digest(got, v["code"]):
+            self._log(v, "foute code")
+            left = TRIES - v["fails"]
+            raise ShareError("De code klopt niet." + (f" Nog {left} pogingen." if 0 < left < TRIES else ""))
+        v["fails"] = v["fails_total"] = v["locked"] = 0
+        if v["session"]:
+            self._log(v, "geweigerd: ander toestel")
+            raise ShareError("Deze link is al in gebruik op een ander toestel. Vraag een nieuwe link.")
+        secret = secrets.token_urlsafe(24)
+        v["session"] = _h(secret)
+        v.setdefault("opened", int(now))
+        self._log(v, "aangemeld")
+        self._audit(f"dossier \"{s['title']}\" geopend door {v['name']}")
+        await self._store.async_save(self._data())
+        return secret
+
+    @staticmethod
+    def session_ok(v: dict, secret: str | None) -> bool:
+        return bool(secret and v["session"]) and secrets.compare_digest(v["session"], _h(secret))
+
+    @callback
+    def accept(self, v: dict) -> None:
+        if not v.get("accepted"):
+            v["accepted"] = int(time.time())
+            self._log(v, "discretieplicht bevestigd")
+
+    def viewer_view(self, s: dict, v: dict) -> dict:
+        base = {"title": s["title"], "name": v["name"], "expires": s["expires"], "accepted": bool(v.get("accepted")),
+                "tz": self.hass.config.time_zone, "place": self.hass.config.location_name}
+        if not v.get("accepted"):
+            return base
+        fr = self.frames.get(s["id"], {})
+        return {**base, "start": s["start"], "end": s["end"], "hint": v.get("hint") or s["hint"], "prep": self.progress(s["id"]),
+                "channels": [{**c, "frames": [t - s["start"] for t in fr.get(c["channel"], [])]} for c in s["channels"]],
+                "moments": [{k: m[k] for k in ("id", "channel", "ts", "x", "y", "note")}
+                            for m in s["moments"] if m["viewer"] == v["id"]]}
+
+    @callback
+    def set_hint(self, s: dict, v: dict, ts: int) -> None:
+        if s["start"] <= ts <= s["end"]:
+            v["hint"] = int(ts)
+            self._save()
+
+    async def photo(self, s: dict, ch: int, ts: int, v: dict | None) -> bytes | None:
+        """Foto; voor een kijker met de naam erin gebrand, voor de beheerder zonder."""
+        have = self.frames.get(s["id"], {}).get(ch, [])
+        if v is None and have:           # een aangeduid tijdstip ligt vaak tussen twee foto's
+            near = min(have, key=lambda t: abs(t - ts))
+            ts = near if abs(near - ts) <= 15 else ts
+        if ts not in have:
+            return None
+        path = self.folder / s["id"] / str(ch) / f"{ts}.jpg"
+        try:
+            if v is None:
+                return await self.hass.async_add_executor_job(path.read_bytes)
+            text = f"{v['name']}  {dt_util.now():%d/%m/%Y %H:%M}"
+            data = await self.hass.async_add_executor_job(watermark, path, text)
+        except OSError:
+            return None
+        seen = v["seen"].setdefault(str(ch), {"n": 0, "from": ts, "to": ts})
+        seen["n"] += 1
+        seen["from"], seen["to"], seen["last"] = min(seen["from"], ts), max(seen["to"], ts), int(time.time())
+        self._save()
+        return data
+
+    def add_moment(self, s: dict, v: dict, channel: int, ts: int, x, y, note: str) -> dict:
+        if channel not in [c["channel"] for c in s["channels"]] or not s["start"] <= ts <= s["end"]:
+            raise ShareError("Dit tijdstip valt buiten het dossier.")
+        if sum(m["viewer"] == v["id"] for m in s["moments"]) >= MAX_MOMENTS:
+            raise ShareError("Je hebt al te veel momenten aangeduid.")
+        pos = (round(min(1, max(0, float(x))), 4), round(min(1, max(0, float(y))), 4)) if x is not None and y is not None else (None, None)
+        m = {"id": secrets.token_hex(4), "viewer": v["id"], "name": v["name"], "channel": channel, "ts": int(ts),
+             "x": pos[0], "y": pos[1], "note": _clean(note, 500), "created": int(time.time())}
+        s["moments"].append(m)
+        self._log(v, "moment aangeduid")
+        self._notify(s["id"], "Een kijker duidde een moment aan in een dossier.")
+        return m
+
+    def del_moment(self, s: dict, v: dict, mid: str) -> None:
+        n = len(s["moments"])
+        s["moments"] = [m for m in s["moments"] if not (m["id"] == mid and m["viewer"] == v["id"])]
+        if len(s["moments"]) < n:
+            self._log(v, "aanduiding verwijderd")
+
+    # ---------- foto's klaarzetten ----------
+    @callback
+    def _start_prep(self, s: dict) -> None:
+        sid = s["id"]
+        self.prep[sid] = {"state": "bezig", "total": 0, "done": 0, "failed": 0, "error": None}
+        self.frames[sid] = {c["channel"]: [] for c in s["channels"]}
+        self._tasks[sid] = self.coord.entry.async_create_background_task(self.hass, self._prepare(s), f"{DOMAIN} dossier {sid}")
+
+    async def restart_prep(self, sid: str) -> None:
+        s = self.get(sid)
+        if self.is_open(s):
+            await self._stop_prep(sid)
+            self._start_prep(s)
+
+    async def _stop_prep(self, sid: str) -> None:
+        t = self._tasks.pop(sid, None)
+        if t and not t.done():
+            t.cancel()
+            await asyncio.gather(t, return_exceptions=True)
+
+    @callback
+    def pressure(self) -> None:
+        """Iemand wil zelf een opname bekijken en alle plaatsen zijn bezet: het laatst gestarte deel stopt en komt later terug."""
+        for i in sorted(self._running, key=lambda r: -r[0]):
+            if not i[2].get("weg") and i[1].returncode is None:
+                i[2]["weg"] = True
+                i[1].kill()
+                return
+
+    async def _pieces(self, s: dict) -> list[tuple[int, int, int]]:
+        tz = dt_util.get_default_time_zone()
+        d, last = datetime.fromtimestamp(s["start"], tz).date(), datetime.fromtimestamp(s["end"], tz).date()
+        days = []
+        while d <= last:
+            days.append(d.strftime("%Y%m%d"))
+            d += timedelta(days=1)
+        out = []
+        for c in s["channels"]:
+            parts = []
+            for day in days:
+                for seg in await self.coord.client.record_search(c["channel"], day):
+                    parts += seg["parts"]
+            # een stuk over middernacht kan bij beide dagen staan
+            merged: list[list[int]] = []
+            for a, b in sorted(parts):
+                if merged and a <= merged[-1][1]:
+                    merged[-1][1] = max(merged[-1][1], b)
+                else:
+                    merged.append([a, b])
+            out += [(c["channel"], a, b) for a, b in split_pieces(merged, s["start"], s["end"], PIECE_S)]
+        return out
+
+    async def _prepare(self, s: dict) -> None:
+        sid, p = s["id"], self.prep[s["id"]]
+        try:
+            for poging in range(6):
+                try:
+                    todo = await self._pieces(s)
+                    break
+                except VigiError as e:
+                    if poging == 5:
+                        raise
+                    p["error"] = f"recorder antwoordt niet ({e}), opnieuw proberen"
+                    await asyncio.sleep(10 * (poging + 1))
+            p["error"] = None
+            p["total"] = len(todo)
+            if not todo:
+                p.update(state="fout", error="Geen opnames in dit venster.")
+                return
+            left = []
+            for item in todo:
+                if await self.hass.async_add_executor_job(self._existing, sid, item):
+                    p["done"] += 1
+                else:
+                    left.append(item)
+            workers = [asyncio.ensure_future(self._worker(s, left, p)) for _ in range(WORKERS)]
+            try:
+                await asyncio.gather(*workers)
+            finally:
+                for w in workers:
+                    w.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
+            n = sum(len(x) for x in self.frames[sid].values())
+            if not n:
+                p.update(state="fout", error=p["error"] or "Er konden geen foto's gemaakt worden.")
+            else:
+                p["state"] = "klaar"
+                if not s.get("ready"):
+                    s["ready"] = int(time.time())
+                    self._save()
+                    self._notify(sid, "Een dossier met camerabeelden is klaar.")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001  fout naar de kaart
+            p.update(state="fout", error=_mask(str(e))[:200])
+            _LOGGER.warning("Dossier %s klaarzetten mislukt: %s", sid, _mask(str(e))[:300])
+
+    def _existing(self, sid: str, item: tuple[int, int, int]) -> bool:
+        """Deel al gemaakt voor een herstart van HA (de map overleeft een gewone herstart)."""
+        ch, a, b = item
+        d = self.folder / sid / str(ch)
+        if not (d / f"{a}_{b}.ok").exists():
+            return False
+        ts = sorted(int(f.stem) for f in d.glob("*.jpg") if a <= int(f.stem) < b)
+        self.hass.loop.call_soon_threadsafe(self._add_frames, sid, ch, ts)
+        return True
+
+    @callback
+    def _add_frames(self, sid: str, ch: int, ts: list[int]) -> None:
+        have = self.frames.get(sid, {}).get(ch)
+        if have is not None:
+            for t in ts:
+                if t not in have:
+                    insort(have, t)
+
+    def _next(self, s: dict, left: list) -> tuple[int, int, int]:
+        """Eerst rond de vermoedelijke tijdstippen, anders van voor naar achter."""
+        hints = [h for h in [s["hint"], *(v.get("hint") for v in s["viewers"])] if h]
+        i = min(range(len(left)), key=lambda k: min((abs((left[k][1] + left[k][2]) / 2 - h) for h in hints), default=left[k][1]))
+        return left.pop(i)
+
+    async def _worker(self, s: dict, left: list, p: dict) -> None:
+        slots = self.coord.clips._slots  # noqa: SLF001
+        while left:
+            if await self.hass.async_add_executor_job(self._size_left) <= 0:
+                raise ShareError("te weinig vrije schijfruimte op Home Assistant")
+            job = _Job()
+            await slots.acquire(job)
+            if not left:      # intussen klaar
+                slots.release()
+                return
+            item = self._next(s, left)
+            tries = p.setdefault("tries", {})
+            try:
+                res, err = await self._extract(s["id"], item)
+            except BaseException:
+                left.append(item)
+                raise
+            finally:
+                slots.release()
+            if res == "ok":
+                p["done"] += 1
+                continue
+            if res == "weg":                      # plaats afgestaan
+                left.append(item)
+                await asyncio.sleep(2)
+                continue
+            tries[item] = tries.get(item, 0) + 1
+            _LOGGER.debug("Dossier %s deel %s poging %s: %s", s["id"], item, tries[item], err[-300:])
+            if tries[item] < (10 if _BUSY_RE.search(err) else 4):
+                left.append(item)
+                await asyncio.sleep(min(30, 3 * tries[item]))
+            else:
+                p["failed"] += 1
+                p["error"] = f"{p['failed']} van {p['total']} delen lukten niet"
+
+    def _size_left(self) -> int:
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            free = shutil.disk_usage(self.folder).free - MIN_FREE_BYTES
+        except OSError:
+            return 0
+        used = sum(len(x) for f in list(self.frames.values()) for x in list(f.values())) * 150_000   # ruim gerekend
+        return min(free, MAX_BYTES - used)
+
+    async def _extract(self, sid: str, item: tuple[int, int, int]) -> tuple[str, str]:
+        ch, a, b = item
+        d = self.folder / sid / str(ch)
+        work = d / f"{a}.tmp"
+
+        def _mk() -> None:
+            shutil.rmtree(work, True)
+            work.mkdir(parents=True)
+        await self.hass.async_add_executor_job(_mk)
+        flag: dict = {}
+        proc = await asyncio.create_subprocess_exec(
+            self.coord.clips._binary(), "-hide_banner", "-nostdin", "-y", "-skip_frame", "nokey",  # noqa: SLF001
+            "-rtsp_transport", "tcp", "-timeout", "15000000", "-i", self.coord.client.replay_url(ch, a, b),
+            "-map", "0:v:0", "-t", str(b - a),
+            "-vf", f"setpts=PTS-STARTPTS,select='isnan(prev_selected_t)+gte(t-prev_selected_t,{STEP_S})',"
+                   f"scale={WIDTH}:-2:flags=area,settb=1/1000",
+            "-fps_mode", "passthrough", "-enc_time_base", "1/1000", "-q:v", "5", "-frame_pts", "1", "-f", "image2",
+            str(work / "%d.jpg"), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        run = (time.monotonic(), proc, flag)
+        self._running.append(run)
+        tail = b""
+        t0 = time.monotonic()
+        try:
+            while True:
+                chunk = await asyncio.wait_for(proc.stderr.read(4096), timeout=60)
+                if not chunk:
+                    break
+                tail = (tail + chunk)[-4000:]
+                if time.monotonic() - t0 > (b - a) + 120:   # de recorder stopt niet vanzelf op endtime
+                    raise asyncio.TimeoutError
+            await proc.wait()
+        except asyncio.TimeoutError:
+            tail += b" timed out"
+        finally:
+            self._running.remove(run)
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            if flag.get("weg") or proc.returncode != 0:
+                await self.hass.async_add_executor_job(shutil.rmtree, str(work), True)
+        err = _mask(tail.decode(errors="replace"))
+        if flag.get("weg"):
+            return "weg", ""
+        if proc.returncode != 0:
+            return "fout", err
+
+        def _move() -> list[int]:
+            ts = []
+            for f in work.glob("*.jpg"):
+                t = a + round(int(f.stem) / 1000)
+                if t < b and f.stat().st_size:
+                    f.replace(d / f"{t}.jpg")
+                    ts.append(t)
+            shutil.rmtree(work, True)
+            if ts:
+                (d / f"{a}_{b}.ok").touch()
+            return sorted(ts)
+        ts = await self.hass.async_add_executor_job(_move)
+        if not ts:
+            return "fout", err
+        self._add_frames(sid, ch, ts)
+        return "ok", ""

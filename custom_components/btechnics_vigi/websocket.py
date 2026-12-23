@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import VigiError
 from . import roles
+from .shares import ShareError
 from .const import DOMAIN
 
 _REG = f"{DOMAIN}_ws_registered"
@@ -35,7 +36,7 @@ def async_register_ws(hass: HomeAssistant) -> None:
     hass.data[_REG] = True
     for f in (ws_channels, ws_days, ws_search, ws_replay, ws_replay_stop, ws_live, ws_webrtc, ws_ice, ws_clip_start, ws_clip_status,
               ws_clip_cancel, ws_events, ws_events_status,
-              ws_probe, ws_replay_probe):
+              ws_share_list, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
         websocket_api.async_register_command(hass, f)
 
 
@@ -327,3 +328,72 @@ async def ws_events_status(hass, connection, msg):
     connection.send_result(msg["id"], {"enabled": c.events_enabled, "status": c.events.status,
                                        "received": c.events.received, "stored": len(c.events.events),
                                        "debug": c.events.debug})
+
+
+def _kijk_base(hass) -> str | None:
+    """Adres van buitenaf voor de links; zonder extern adres gebruikt de kaart het adres van de pagina."""
+    from homeassistant.helpers.network import NoURLAvailableError, get_url  # noqa: PLC0415
+    try:
+        return get_url(hass, allow_internal=False, prefer_external=True)
+    except NoURLAvailableError:
+        return None
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/list", vol.Optional("entry_id"): str})
+@websocket_api.async_response
+async def ws_share_list(hass, connection, msg):
+    c = _admin_coord(hass, connection, msg)
+    if not c:
+        return
+    items = sorted(c.shares.shares.values(), key=lambda s: -s["created"])
+    connection.send_result(msg["id"], {"shares": [c.shares.admin_view(s) for s in items], "base": _kijk_base(hass)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/create", vol.Optional("entry_id"): str,
+                                  vol.Required("title"): str, vol.Required("reason"): str,
+                                  vol.Required("channels"): [int], vol.Required("start"): int, vol.Required("end"): int,
+                                  vol.Optional("hint"): vol.Any(int, None), vol.Optional("hours", default=72): int,
+                                  vol.Required("viewers"): [str]})
+@websocket_api.async_response
+async def ws_share_create(hass, connection, msg):
+    c = _admin_coord(hass, connection, msg)
+    if not c:
+        return
+    try:
+        share, keys = await c.shares.create(connection.user, title=msg["title"], reason=msg["reason"], channels=msg["channels"],
+                                            start=msg["start"], end=msg["end"], hint=msg.get("hint"), hours=msg["hours"],
+                                            viewers=msg["viewers"])
+    except ShareError as e:
+        connection.send_error(msg["id"], "share_error", str(e))
+        return
+    connection.send_result(msg["id"], {"share": c.shares.admin_view(share), "keys": keys, "base": _kijk_base(hass)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/action", vol.Optional("entry_id"): str,
+                                  vol.Required("share_id"): str,
+                                  vol.Required("action"): vol.In(["add", "renew", "revoke", "close", "delete", "restart"]),
+                                  vol.Optional("viewer"): str, vol.Optional("name"): str})
+@websocket_api.async_response
+async def ws_share_action(hass, connection, msg):
+    c = _admin_coord(hass, connection, msg)
+    if not c:
+        return
+    m, sid, act, key = c.shares, msg["share_id"], msg["action"], None
+    try:
+        if act == "add":
+            key = await m.add_viewer(sid, msg.get("name", ""))
+        elif act == "renew":
+            key = await m.renew(sid, msg.get("viewer", ""))
+        elif act == "revoke":
+            await m.revoke(sid, msg.get("viewer", ""))
+        elif act == "close":
+            await m.close(sid)
+        elif act == "restart":
+            await m.restart_prep(sid)
+        else:
+            await m.delete(sid)
+    except ShareError as e:
+        connection.send_error(msg["id"], "share_error", str(e))
+        return
+    s = m.shares.get(sid)
+    connection.send_result(msg["id"], {"share": m.admin_view(s) if s else None, "keys": [key] if key else [], "base": _kijk_base(hass)})
