@@ -7,6 +7,19 @@
  */
 const VIGI_VERSION = "0.10.0";
 
+// Soort beeld uit de kop van een mp4 (avcC of hvcC), zoals MediaSource het wil horen. null = kop nog niet volledig.
+function mp4Codec(u) {
+  const zoek = (n) => { const c = [...n].map((x) => x.charCodeAt(0)); for (let i = 0; i < u.length - 20; i++) if (u[i] === c[0] && u[i + 1] === c[1] && u[i + 2] === c[2] && u[i + 3] === c[3]) return i + 4; return -1; };
+  if (zoek("moof") < 0) return null;
+  const hex = (x) => x.toString(16).toUpperCase(), a = zoek("avcC"), h = zoek("hvcC");
+  if (a > 0) return `video/mp4; codecs="avc1.${[1, 2, 3].map((k) => hex(u[a + k]).padStart(2, "0")).join("")}"`;
+  if (h < 0) return null;
+  let om = 0, fl = ((u[h + 2] << 24) | (u[h + 3] << 16) | (u[h + 4] << 8) | u[h + 5]) >>> 0;
+  for (let i = 0; i < 32; i++) { om = ((om << 1) | (fl & 1)) >>> 0; fl >>>= 1; }
+  const beperk = [...u.slice(h + 6, h + 12)]; while (beperk.length && !beperk[beperk.length - 1]) beperk.pop();
+  return `video/mp4; codecs="hvc1.${["", "A", "B", "C"][u[h + 1] >> 6]}${u[h + 1] & 31}.${hex(om)}.${u[h + 1] & 32 ? "H" : "L"}${u[h + 12]}${beperk.map((x) => "." + hex(x)).join("")}"`;
+}
+
 // Oude video's echt loslaten: een verwijderde <video> met src blijft anders het bestand verder binnenhalen
 // en neemt bandbreedte van het volgende venster (test 30/10/2026: volgend bestand pas na 90 s geladen).
 function dropMedia(box) {
@@ -259,19 +272,26 @@ class BtechnicsVigiCard extends HTMLElement {
 
   async _openLive(ch) {
     this._liveCh = ch;
-    const m = this.shadowRoot.getElementById("modal");
+    const m = this.shadowRoot.getElementById("modal"), hier = () => this._liveCh === ch && !m.hidden;
     this.shadowRoot.getElementById("mtitle").textContent = this._chName(ch) + " live";
     const host = this.shadowRoot.getElementById("mlive");
+    // meteen het laatste stilstaande beeld uit het raster, daarover de status
+    const tegel = this.shadowRoot.querySelector(`.tile[data-ch="${ch}"] img`);
     host.innerHTML = `<div class="status">Live beeld starten…</div>`;
+    if (tegel && tegel.src) { const p = document.createElement("img"); p.className = "poster"; p.alt = ""; p.src = tegel.src; host.prepend(p); }
     m.hidden = false;
-    // 1) WebRTC via go2rtc: meteen beeld. 2) terugval HLS (start pas na 12 s of meer, vastgesteld 30/10/2026)
-    if (await this._webrtc(ch, host)) return;
-    if (this._liveCh !== ch) return;
+    // De snelle stroom werkt overal. WebRTC heeft minder vertraging maar lukt vaak enkel op het eigen netwerk: dat
+    // probeert op de achtergrond en neemt over als het lukt (24/12/2026: van buitenaf wachtte het beeld er 8 s op).
+    let rtc = false;
+    const rtcP = this._webrtc(ch, host, hier).then((ok) => { rtc = ok; return ok; });
+    const snel = await this._fast(`/api/btechnics_vigi/stroom/${this._entry}/${ch}`, () => hier() && !rtc,
+      (v) => { host.innerHTML = ""; host.appendChild(v); }, true);
+    if (snel || !hier() || await rtcP || !hier()) return;
     try {
       const { url } = await this._hass.callWS({ type: "btechnics_vigi/live", channel: ch });
-      const ok = await this._waitHls(url, () => this._liveCh === ch,
+      const ok = await this._waitHls(url, hier,
         (s) => { const st = host.querySelector(".status"); if (st) st.textContent = `Live beeld starten via HLS… ${s} s (tot 15 s)`; });
-      if (this._liveCh !== ch) return;
+      if (!hier()) return;
       if (!ok) throw new Error("de camera antwoordt niet");
       host.innerHTML = "";
       host.appendChild(this._hlsPlayer(url));
@@ -280,16 +300,71 @@ class BtechnicsVigiCard extends HTMLElement {
     }
   }
 
-  async _webrtc(ch, host) {
+  // Doorlopende mp4 via fetch in een MediaSource: beeld zodra het eerste stukje binnen is. "hier" zegt of het beeld nog
+  // gewenst is; zo niet, dan stopt het ophalen en geeft de server de plaats op de recorder vrij. true = het speelt.
+  async _fast(pad, hier, toon, live) {
+    const MS = window.ManagedMediaSource || window.MediaSource;
+    if (!MS) return false;
+    const ac = new AbortController(), ms = new MS(), v = document.createElement("video");
+    v.muted = true; v.autoplay = true; v.playsInline = true; v.controls = !!live; v.disableRemotePlayback = true; v.disablePictureInPicture = true;
+    v.setAttribute("controlslist", "nodownload noplaybackrate"); v.addEventListener("contextmenu", (e) => e.preventDefault());
+    const url = URL.createObjectURL(ms); v.src = url;
+    let sb = null, wacht = [], begonnen = false, klaar = false, dicht = false;
+    const stop = () => { if (dicht) return; dicht = true; clearInterval(tik); ac.abort(); URL.revokeObjectURL(url); };
+    const tik = setInterval(() => { if (!hier()) return stop();
+      const b = v.buffered; if (!begonnen || !b.length) return;
+      const eind = b.end(b.length - 1);
+      if (live && eind - v.currentTime > 4) v.currentTime = eind - 1;            // achterop geraakt
+      if (!live) for (let i = 0; i < b.length; i++) if (b.start(i) > v.currentTime && v.readyState < 3) { v.currentTime = b.start(i) + .05; break; }   // over een gat in de opname
+      if (live && document.visibilityState === "visible" && v.paused) v.play().catch(() => {});
+    }, 500);
+    const duw = () => { if (dicht || !sb || sb.updating || ms.readyState !== "open") return;
+      try {
+        const b = v.buffered;
+        if (live && b.length && v.currentTime - b.start(0) > 40) return sb.remove(b.start(0), v.currentTime - 20);
+        if (wacht.length) { const n = wacht.reduce((x, y) => x + y.length, 0), u = new Uint8Array(n); let o = 0; for (const w of wacht) { u.set(w, o); o += w.length; } wacht = []; sb.appendBuffer(u); }
+        else if (klaar) ms.endOfStream();
+      } catch (e) { stop(); } };
+    const speelt = new Promise((res) => {
+      v.addEventListener("loadeddata", () => { if (!hier() || dicht) return res(false); begonnen = true; toon(v); v.play().catch(() => {}); res(true); }, { once: true });
+      v.addEventListener("error", () => { stop(); res(false); });
+      setTimeout(() => { if (!begonnen) { stop(); res(false); } }, 15000);
+      ac.signal.addEventListener("abort", () => res(false));
+    });
+    (async () => {
+      try {
+        const [r] = await Promise.all([this._hass.fetchWithAuth(pad, { signal: ac.signal }),
+          new Promise((res) => ms.addEventListener("sourceopen", res, { once: true }))]);
+        if (!r.ok || !r.body) return stop();
+        const lees = r.body.getReader(); let kop = new Uint8Array(0);
+        for (;;) {
+          const { done, value } = await lees.read();
+          if (dicht) return;
+          if (done) break;
+          if (sb) { wacht.push(value); duw(); continue; }
+          const s = new Uint8Array(kop.length + value.length); s.set(kop); s.set(value, kop.length); kop = s;
+          const type = mp4Codec(kop);
+          if (!type) { if (kop.length > 500000) return stop(); continue; }
+          if (!MS.isTypeSupported(type)) return stop();
+          sb = ms.addSourceBuffer(type); sb.addEventListener("updateend", duw); wacht = [kop]; kop = null; duw();
+        }
+        klaar = true; duw();
+      } catch (e) { stop(); }
+    })();
+    return speelt;
+  }
+
+  async _webrtc(ch, host, hier) {
     let pc;
     try {
       const { ice_servers } = await this._hass.callWS({ type: "btechnics_vigi/ice" });
       pc = new RTCPeerConnection({ iceServers: ice_servers });
+      if (!hier()) { pc.close(); return false; }
       this._pc = pc;
       pc.addTransceiver("video", { direction: "recvonly" });
       const video = document.createElement("video");
       video.muted = true; video.autoplay = true; video.playsInline = true; video.controls = true;
-      pc.ontrack = (ev) => { video.srcObject = ev.streams[0] || new MediaStream([ev.track]); };
+      pc.ontrack = (ev) => { video.srcObject = ev.streams[0] || new MediaStream([ev.track]); video.play().catch(() => {}); };
       await pc.setLocalDescription(await pc.createOffer());
       // zonder trickle: wachten tot de kandidaten verzameld zijn (max 2 s)
       await new Promise((res) => {
@@ -297,24 +372,20 @@ class BtechnicsVigiCard extends HTMLElement {
         const t = setTimeout(res, 2000);
         pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } });
       });
-      if (this._liveCh !== ch) { pc.close(); return true; }
+      if (!hier()) { pc.close(); return false; }
       const { answer } = await this._hass.callWS({ type: "btechnics_vigi/webrtc", channel: ch, offer: pc.localDescription.sdp });
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       const ok = await new Promise((res) => {
         const t = setTimeout(() => res(false), 8000);
-        video.addEventListener("playing", () => { clearTimeout(t); res(true); }, { once: true });
+        video.addEventListener("loadeddata", () => { clearTimeout(t); res(true); }, { once: true });
         pc.addEventListener("connectionstatechange", () => { if (pc.connectionState === "failed") { clearTimeout(t); res(false); } });
-        video.play().catch(() => {});
-        host.innerHTML = "";
-        host.appendChild(video);
-        const st = document.createElement("div"); st.className = "status"; st.textContent = "Verbinden…"; host.appendChild(st);
-        video.addEventListener("playing", () => st.remove(), { once: true });
       });
-      if (!ok) { pc.close(); this._pc = null; host.innerHTML = `<div class="status">WebRTC lukt niet hier, live beeld via HLS…</div>`; }
-      return ok;
+      if (!ok || !hier()) { pc.close(); if (this._pc === pc) this._pc = null; return false; }
+      dropMedia(host); host.innerHTML = ""; host.appendChild(video); video.play().catch(() => {});
+      return true;
     } catch (e) {
       if (pc) pc.close();
-      this._pc = null;
+      if (this._pc === pc) this._pc = null;
       return false;
     }
   }
@@ -934,9 +1005,9 @@ class BtechnicsVigiCard extends HTMLElement {
     const seg = this._segAt(t) || segs.find((s) => s.start > t);
     if (!seg) return;
     if (t < seg.start) t = seg.start;
-    // eerste venster kort (3 min, binnen na ca. 1 min), daarna 5 min vooraf binnenhalen (zie _prefetchNext).
-    // Gemeten 30/10/2026: binnenhalen loopt ca. 2,4x sneller dan echte tijd, 5 min is dus binnen na ca. 2 min.
-    const end = endHint || Math.min(seg.end, t + 180);
+    // eerste venster kort (1 min, binnen na ca. 20 s), dan 2 min en daarna 5 min vooraf binnenhalen (zie _nextWindow).
+    // Gemeten 24/12/2026: binnenhalen loopt ca. 2,8x sneller dan echte tijd, zo is het volgende venster telkens op tijd.
+    const end = endHint || Math.min(seg.end, t + 60);
     // cont (automatisch verder): geen stream starten. Die nam een plaats van de recorder in (max 4), vertraagde het
     // binnenhalen en bleef hangen (test 30/10/2026). Het laatste beeld blijft staan tot het volgende venster binnen is.
     if (cont) { const old = this._cur && this._cur.video; if (old) old.pause(); this._req = (this._req || 0) + 1; this._stopStream(); }
@@ -952,7 +1023,11 @@ class BtechnicsVigiCard extends HTMLElement {
     // 1) meteen kijken (stream)  2) tegelijk binnenhalen (bestand)
     const parts = (seg.parts || [[seg.start, seg.end]]).filter((p) => p[1] > t && p[0] < end);
     const clipP = this._hass.callWS({ type: "btechnics_vigi/clip/start", channel: this._sel.channel, start: t, end, parts }).catch((e) => ({ state: "error", error: e.message || e.code }));
-    const streamP = cont ? null : this._hass.callWS({ type: "btechnics_vigi/replay", channel: this._sel.channel, start: t, end }).catch((e) => ({ error: e.message || e.code }));
+    const vb = $("vbox"), kijkt = () => req === this._req && this._cur && this._cur.mode === "stream";
+    // de speler neemt de snelle stroom, HLS is de terugval voor browsers zonder MediaSource
+    const streamP = cont ? null : this._fast(`/api/btechnics_vigi/stroom/${this._entry}/${this._sel.channel}?start=${t}&end=${end}`, kijkt, (v) => {
+      dropMedia(vb); vb.insertBefore(v, vb.firstChild); this._cur.streamVideo = v; this._cur.streamStart = Date.now(); this._setStatus(null);
+    }).then((ok) => ok || !kijkt() ? {} : this._hass.callWS({ type: "btechnics_vigi/replay", channel: this._cur.channel, start: t, end }).catch((e) => ({ error: e.message || e.code })));
     // review: een stream die niet meer nodig is meteen stoppen (anders bleef tot 60 s een recorderplaats bezet)
     const dropStream = () => { if (streamP) streamP.then((st) => { if (st && st.url) this._hass.callWS({ type: "btechnics_vigi/replay/stop", url: st.url }).catch(() => {}); }); };
     const clip = await clipP;
@@ -962,20 +1037,19 @@ class BtechnicsVigiCard extends HTMLElement {
     if (clip.end && clip.end < this._cur.end) this._cur.end = clip.end;
     if (clip.state === "ready") { dropStream(); this._toFile(clip, t); return; }
     if (cont) { this._pollClip(req); return; }
+    this._pollClip(req);
     const st = await streamP;
-    if (req !== this._req) { dropStream(); return; }
+    if (req !== this._req || !this._cur) { dropStream(); return; }
     if (st.url && this._cur.mode === "stream") {
       this._cur.streamUrl = st.url;
       const ok = await this._waitHls(st.url, () => req === this._req && this._cur && this._cur.mode === "stream",
         (s) => this._setStatus(`Verbinden met de recorder… ${s} s`));
       if (!ok || req !== this._req || this._cur.mode !== "stream") return;
-      const vb = $("vbox");
       dropMedia(vb);
       vb.insertBefore(this._hlsPlayer(st.url), vb.firstChild);
       this._cur.streamStart = Date.now();
       this._setStatus(null);
     }
-    this._pollClip(req);
   }
 
   async _pollClip(req) {
@@ -996,7 +1070,8 @@ class BtechnicsVigiCard extends HTMLElement {
     const c = this._cur.clip;
     if (c && c.state === "ready") {
       // verder op de plaats waar de stream nu is
-      const at = this._cur.streamStart ? Math.min(this._cur.end - 1, this._cur.start + (Date.now() - this._cur.streamStart) / 1000) : this._cur.start;
+      const sv = this._cur.streamVideo, gezien = sv ? sv.currentTime : this._cur.streamStart ? (Date.now() - this._cur.streamStart) / 1000 : 0;
+      const at = Math.min(this._cur.end - 1, this._cur.start + gezien);
       const want = this._cur.wantDl;
       this._cur.wantDl = false;
       await this._toFile(c, at);
@@ -1077,6 +1152,7 @@ class BtechnicsVigiCard extends HTMLElement {
     const c = this._cur;
     if (!c) return null;
     if (c.mode === "file" && c.video) return this._mediaToClock(c.video.currentTime);
+    if (c.streamVideo) return Math.min(c.end, c.start + c.streamVideo.currentTime);
     if (c.streamStart) return Math.min(c.end, c.start + (Date.now() - c.streamStart) / 1000);
     return c.start;
   }
@@ -1245,7 +1321,7 @@ class BtechnicsVigiCard extends HTMLElement {
   _nextWindow(from) {
     const c = from || this._cur;
     if (!c) return null;
-    if (c.end < c.seg.end - 1) return { seg: c.seg, start: c.end, end: Math.min(c.seg.end, c.end + 300) };
+    if (c.end < c.seg.end - 1) return { seg: c.seg, start: c.end, end: Math.min(c.seg.end, c.end + (c.end - c.start <= 60 ? 120 : 300)) };
     const n = (this._segs || []).find((s) => s.start >= c.seg.end);
     return n ? { seg: n, start: n.start, end: Math.min(n.end, n.start + 180) } : null;
   }
@@ -1295,6 +1371,7 @@ class BtechnicsVigiCard extends HTMLElement {
       this._hass.callWS({ type: "btechnics_vigi/replay/stop", url: this._cur.streamUrl }).catch(() => {});
       this._cur.streamUrl = null;
     }
+    if (this._cur) this._cur.streamVideo = null;
   }
 
   _stopAll(hide) {
@@ -1389,6 +1466,7 @@ button { font:inherit; color:var(--primary-text-color); }
 .vbox > video, .vbox > ha-hls-player { width:100%; height:100%; display:block; object-fit:contain; }
 .status { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#eee; text-align:center; padding:16px; pointer-events:none; }
 .status[hidden] { display:none; }
+.poster { width:100%; height:100%; display:block; object-fit:contain; opacity:.75; } .poster + .status { inset:auto 0 0; background:rgba(0,0,0,.6); padding:8px; }
 .status.err { color:#ffb4a9; }
 .prog { position:absolute; left:0; right:0; bottom:0; height:4px; background:rgba(255,255,255,.15); }
 .prog[hidden] { display:none; }

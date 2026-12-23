@@ -28,6 +28,7 @@ from .const import CONF_CAMERA_ENTITIES, CONF_EVENTS, DOMAIN, SCAN_INTERVAL_S
 from .events import SIGNAL, EventHub
 from .replay import LiveManager, ReplayManager
 from .shares import ShareManager
+from .stroom import FastStreams
 from .views import SnapshotCache, async_register_views
 from .websocket import async_register_ws
 
@@ -94,7 +95,8 @@ class VigiCoordinator(DataUpdateCoordinator[list[dict]]):
         # tijdelijke map in de container, NIET in /config: alles in /config gaat mee in elke back-up
         # (31/10/2026: volledige back-up 497 MB in plaats van ca. 120 MB door de opnamebestanden)
         self.clips = ClipManager(hass, client, CLIPS_BASE / entry.entry_id,
-                                 streams=lambda: self.replay.count)
+                                 streams=lambda: self.replay.count + self.fast.replays)
+        self.fast = FastStreams(self.clips._binary, self.clips._slots.poke)  # noqa: SLF001
         self.snapshots = SnapshotCache(client)
         self.live = LiveManager(hass, client)
         self.events = EventHub(hass, self)
@@ -221,6 +223,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if ok:
         coord: VigiCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
         await coord.replay.stop_all()
+        await coord.fast.stop_all()
         await coord.live.stop_all()
         await coord.shares.stop_all()
         await coord.clips.stop_all()

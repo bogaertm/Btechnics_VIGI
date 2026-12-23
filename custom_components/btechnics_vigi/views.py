@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import secrets
 import time
 from http import HTTPStatus
@@ -25,9 +26,11 @@ from homeassistant.util import dt as dt_util
 
 from .api import VigiClient, VigiError
 from .clips import clip_filename, file_exists
-from .const import DOMAIN
+from .const import DOMAIN, LIVE_STREAM, MAX_REPLAY_S
 from .shares import ShareError
+from .stroom import Busy
 
+_LOGGER = logging.getLogger(__name__)
 _KEY = f"{DOMAIN}_views"
 SNAP_TTL = 2.5
 
@@ -75,6 +78,38 @@ class SnapshotView(HomeAssistantView):
         except VigiError:
             return web.Response(status=HTTPStatus.SERVICE_UNAVAILABLE)
         return web.Response(body=img, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+class StreamView(HomeAssistantView):
+    """Livebeeld, of met start en end een opname, als doorlopende mp4 (stroom.py)."""
+    url = "/api/btechnics_vigi/stroom/{entry_id}/{channel}"
+    name = "api:btechnics_vigi:stroom"
+    requires_auth = True
+
+    async def get(self, request, entry_id: str, channel: str):
+        if not _admin(request):
+            return web.Response(status=HTTPStatus.FORBIDDEN)
+        hass = request.app["hass"]
+        coord = _coords(hass).get(entry_id)
+        ch = coord.channel(int(channel)) if coord and channel.isdigit() else None
+        if not ch:
+            return web.Response(status=HTTPStatus.NOT_FOUND)
+        start, end = request.query.get("start", ""), request.query.get("end", "")
+        user, replay = request["hass_user"], bool(start)
+        if replay and not (start.isdigit() and end.isdigit() and 0 < int(end) - int(start) <= MAX_REPLAY_S):
+            return web.Response(status=HTTPStatus.BAD_REQUEST)
+        try:
+            if replay:
+                await coord.client.ensure_clock()
+                src, dur = coord.client.replay_url(ch["channel"], int(start), int(end)), int(end) - int(start)
+            else:
+                src, dur = coord.client.live_url(ch["channel"], LIVE_STREAM), None
+            return await coord.fast.serve(request, src, dur, user.id, replay)
+        except Busy:
+            return web.Response(status=HTTPStatus.TOO_MANY_REQUESTS)
+        except (VigiError, ConnectionError, TimeoutError) as e:
+            _LOGGER.debug("Stroom kanaal %s: %s", channel, e)
+            return web.Response(status=HTTPStatus.SERVICE_UNAVAILABLE)
 
 
 class ClipView(HomeAssistantView):
@@ -238,6 +273,11 @@ class KijkApiView(HomeAssistantView):
                 return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)
             elif action == "fragment":
                 return web.json_response(await m.fragment(s, v, int(data["channel"]), int(data["ts"])), headers=_NO_STORE)
+            elif action == "strookfoto":
+                img = await m.strook(s, v, int(data["channel"]), [int(x) for x in list(data["ts"])[:60]])
+                if img is None:
+                    return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
+                return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)
             elif action == "fragfoto":
                 img = await m.fragment_photo(s, v, str(data["id"]), int(data["ms"]))
                 if img is None:
@@ -289,6 +329,7 @@ def async_register_views(hass: HomeAssistant) -> None:
     hass.data[_KEY] = True
     hass.http.register_view(SnapshotView())
     hass.http.register_view(ClipView())
+    hass.http.register_view(StreamView())
     hass.http.register_view(EventPushView())
     hass.http.register_view(ShareAdminPhotoView())
     hass.http.register_view(KijkPageView())

@@ -165,7 +165,7 @@ function wachten() {
   t(); aftel = setInterval(t, 1000);
 }
 function toon(id) { for (const s of ["p-wacht", "p-code", "p-regels", "p-app"]) $(s).hidden = s !== id; }
-function weg(tekst) { stop(); fragStop(); fijn.length = 0; cache.clear(); S = null; $("wachttekst").textContent = tekst; toon("p-wacht"); }
+function weg(tekst) { stop(); fragStop(); fijn.length = 0; klein.clear(); stroken.length = 0; cache.clear(); S = null; $("wachttekst").textContent = tekst; toon("p-wacht"); }
 
 /* ---- tijd: altijd de tijd van de camera, ook op een toestel in een andere tijdzone ---- */
 const fmt = (sec, o) => new Intl.DateTimeFormat("nl-BE", { timeZone: S.tz, hourCycle: "h23", ...o }).format(new Date(sec * 1000));
@@ -221,15 +221,35 @@ function haal(ch, x) {
   bezig.set(k, p);
   return p;
 }
+/* ---- kleine foto's per 30 in een beeld: die staan er meteen bij het schuiven, de scherpe foto volgt ---- */
+const KL = { n: 30, k: 6, w: 256, h: 144, max: 1200 };
+const klein = new Map(), stroken = [];                 // kanaal/ts naar plaats in een strook; stroken bewaren het bestand
+let laadt = 0;
+function kleinLaden() {
+  if (!S || !S.accepted || document.hidden || laadt >= 2) return;
+  const ch = kan().channel, f = kan().frames, sprong = Math.max(1, Math.ceil((f.length * S.channels.length) / KL.max));
+  const nog = f.filter((x, i) => i % sprong === 0 && !klein.has(ch + "/" + (S.start + x)));
+  if (!nog.length || klein.size >= KL.max * 1.3) return;
+  const x = t - S.start, ts = nog.sort((a, b) => Math.abs(a - x) - Math.abs(b - x)).slice(0, KL.n).sort((a, b) => a - b).map((q) => S.start + q), st = { blob: null, bm: null };
+  ts.forEach((q, i) => klein.set(ch + "/" + q, { st, i })); laadt++;
+  post("strookfoto", { channel: ch, ts }).then((b) => { st.blob = b; }).catch(() => ts.forEach((q) => klein.delete(ch + "/" + q)))
+    .finally(() => { laadt--; setTimeout(kleinLaden, st.blob ? 0 : 5000); });
+  kleinLaden();
+}
+async function kleinBeeld(ch, ts) {
+  const m = klein.get(ch + "/" + ts); if (!m || !m.st.blob) return null;
+  if (!m.st.bm) { m.st.bm = createImageBitmap(m.st.blob); stroken.push(m.st); if (stroken.length > 6) { const o = stroken.shift(); const p = o.bm; o.bm = null; setTimeout(() => p.then((q) => q.close()), 2000); } }
+  return { klein: await m.st.bm, x: (m.i % KL.k) * KL.w, y: Math.floor(m.i / KL.k) * KL.h, w: KL.w, h: KL.h };
+}
 let pas = 1, vraag = 0, laatst = null, klaarzet = null;
 function teken(bm) {
   const c = $("doek"), g = c.getContext("2d");
-  if (bm && (c.width !== bm.width || c.height !== bm.height)) { c.width = bm.width; c.height = bm.height; }
+  if (bm && !bm.klein && (c.width !== bm.width || c.height !== bm.height)) { c.width = bm.width; c.height = bm.height; }
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, c.width, c.height);
   if (!bm || document.hidden) return;
   g.setTransform(zoom.k, 0, 0, zoom.k, zoom.x, zoom.y);
-  g.drawImage(bm, 0, 0);
+  if (bm.klein) g.drawImage(bm.klein, bm.x, bm.y, bm.w, bm.h, 0, 0, c.width, c.height); else g.drawImage(bm, 0, 0);
   if (punt && duiden) {
     g.lineWidth = 5 / zoom.k; const r = 38 / zoom.k;
     for (const [kl, w] of [["#000", 9], ["#F59E32", 5]]) { g.strokeStyle = kl; g.lineWidth = w / zoom.k; g.beginPath(); g.arc(punt.x * c.width, punt.y * c.height, r, 0, 7); g.stroke(); }
@@ -252,6 +272,7 @@ async function ga(tijd, snel) {
   if (!duiden) $("mtijd").value = uurs(b.ts);
   // ver van het dichtste beeld: dit stuk is nog niet klaar of niet opgenomen
   $("melding").textContent = Math.abs(b.ts - t) > 30 && !speelt ? (S.prep.state === "bezig" ? "Dit stuk is nog niet klaar. Je ziet het dichtste beeld." : "Hier is geen opname. Je ziet het dichtste beeld.") : "";
+  if (!b.g && !cache.has(sleutel(ch, b))) kleinBeeld(ch, b.ts).then((k) => { if (k && n === vraag && S && !cache.has(sleutel(ch, b))) { laatst = k; teken(k); $("melding").classList.add("op"); } });
   // tijdens het schuiven niet elke tussenliggende foto ophalen
   if (snel && !cache.has(sleutel(ch, b))) { clearTimeout(klaarzet); klaarzet = setTimeout(() => n === vraag && laad(n, ch, b), 90); return; }
   return laad(n, ch, b);
@@ -310,7 +331,7 @@ function vul(d, eerst) {
   $("schuif").max = d.end - d.start;
   const cs = $("cams"); cs.textContent = "";
   d.channels.forEach((c, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = c.name; b.setAttribute("aria-pressed", i === cam);
-    b.onclick = () => { cam = i; punt = null; herzoom(); [...cs.children].forEach((x, j) => x.setAttribute("aria-pressed", j === i)); balk(); ga(t); }; cs.append(b); });
+    b.onclick = () => { cam = i; punt = null; herzoom(); setTimeout(kleinLaden, 0); [...cs.children].forEach((x, j) => x.setAttribute("aria-pressed", j === i)); balk(); ga(t); }; cs.append(b); });
   const u = $("uren"); u.textContent = "";
   const L = d.end - d.start, stap = [300, 600, 900, 1800, 3600, 7200, 10800].find((x) => L / x <= 5) || 14400;
   const merk = (sec) => { const s = document.createElement("span"); s.textContent = uur(sec); s.style.left = ((sec - d.start) / L) * 100 + "%"; u.append(s); };
@@ -331,7 +352,7 @@ function vul(d, eerst) {
   $("stand").textContent = p.state === "bezig" ? `Beelden klaarzetten: ${p.total ? Math.round((p.done / p.total) * 100) : 0} %. Je kan al kijken in wat klaar is.` : p.error || "";
   if (d.unsure) $("stand").textContent = "Let op: het zomer- of winteruur wisselde sinds deze opname. Het uur bij de beelden kan een uur verschillen. " + $("stand").textContent;
   toon("p-app");
-  balk();
+  balk(); kleinLaden();
   if (eerst) { if (d.hint) $("omstreeks").value = uurs(d.hint); ga(d.hint || d.start); }
 }
 function balk() {

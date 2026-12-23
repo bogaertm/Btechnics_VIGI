@@ -39,7 +39,7 @@ Dossiers (v0.7.0)
 Een tijdsvenster laten bekijken door mensen zonder account, bijvoorbeeld om een feit op te helderen. In de kaart, tabblad Dossiers:
 
 1. Kies camera's, dag, venster (max. 12 uur, niet ouder dan 30 dagen), reden en kijkers.
-2. Home Assistant maakt om de 2 seconden een foto van de opname, bij grote dossiers om de 6 seconden. Rond een moment kan de kijker 20 seconden vloeiend bekijken (5 beelden per seconde, met zijn naam erin). Wie zelf opnames bekijkt krijgt voorrang op de recorder.
+2. Home Assistant maakt om de 2 seconden een foto van de opname, bij grote dossiers om de 6 seconden. Rond een moment kan de kijker 20 seconden vloeiend bekijken (5 beelden per seconde, met zijn naam erin). Wie zelf opnames bekijkt krijgt voorrang op de recorder. Eerst komt er over het hele venster een los beeld om de 20 seconden, daarna de rest. Kleine voorbeelden worden vooraf geladen, zodat het beeld meteen meebeweegt met de schuif.
 3. Elke kijker krijgt een eigen link en een code. De link hangt daarna vast aan dat toestel en vervalt vanzelf.
 4. De kijker zoekt in de foto's, met zijn naam erin gebrand, en duidt het moment aan. Er is geen download en geen video. Een schermopname kan niet belet worden.
 5. Bij stoppen of vervallen worden de foto's gewist. Het verslag (wie keek, wat werd aangeduid) blijft 90 dagen.
@@ -49,3 +49,7 @@ Schijfruimte: de foto's van alle dossiers samen nemen maximaal 3 GB in en er bli
 Berichten via WhatsApp (v0.9.0): in de Kijkerslijst bewaar je namen en gsm-nummers. Is er een WhatsApp Gateway met de dienst whatsapp.send_message, dan verstuur je de persoonlijke links met een knop. De code zit er niet bij: de kijker vraagt hem op bij het openen, hij komt op het nummer uit de lijst en werkt 10 minuten. Zonder gateway kopieer je link en code zelf. Bij het sluiten van een dossier wordt het nummer daar gewist, in de lijst blijft het tot je het verwijdert.
 
 Camerawet art. 9: enkel personen onder het gezag van de verantwoordelijke mogen de beelden zien, met discretieplicht.
+
+## Snelle start van livebeeld en opnames
+
+Vanaf 0.10.0 geeft `/api/btechnics_vigi/stroom/` de stroom van de recorder ongewijzigd door als mp4 in stukjes van een halve seconde (enkel voor beheerders). De Pi zet niets om. Een browser zonder MediaSource valt terug op HLS. Livebeeld neemt WebRTC over zodra dat lukt, meestal enkel op het eigen netwerk. Een opname zo bekijken telt mee in de 4 plaatsen die de recorder heeft.

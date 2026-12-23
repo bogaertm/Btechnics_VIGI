@@ -31,6 +31,10 @@ if kapot and os.path.exists(kapot):   # stroom begint zonder beeldinstellingen, 
     sys.stderr.write("[mp4 @ 0x1] dimensions not set\nCould not write header (incorrect codec parameters ?): Invalid argument\n"
                      "Stream #0:0: Video: hevc, none, 90k tbr, 90k tbn\n")
     sys.exit(1)
+if "-frames:v" in args:   # losse foto voor het overzicht van een dossier
+    from PIL import Image
+    Image.new("RGB", (640, 360), (90, 60, 80)).save(out, "JPEG")
+    sys.exit(0)
 if "image2" in args:   # foto's voor een dossier: om de 6 s een echte jpg
     from PIL import Image
     traag = os.environ.get("FAKE_SLOW")

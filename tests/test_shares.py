@@ -542,3 +542,66 @@ async def test_fragment_afgebroken_en_groot_dossier(hass, coord, hass_admin_user
     assert f["state"] == "fout" and not m._frag_dir("x", f).exists() and not coord.clips._slots._busy
     with pytest.raises(sh.ShareError):
         await m.fragment(s, v, 1, now - 3450)            # geen foto in de buurt
+
+
+async def test_overzicht_eerst(hass, coord, monkeypatch):
+    """Eerst losse foto's over het hele venster, dan pas de volledige delen (klacht "laden is traag", 24/12/2026)."""
+    volgorde = []
+    grab, extract = coord.shares._grab, coord.shares._extract
+
+    async def _g(sid, ch, ts, end):
+        volgorde.append(("los", ts))
+        return await grab(sid, ch, ts, end)
+
+    async def _e(sid, item, step):
+        volgorde.append(("deel", item[1]))
+        return await extract(sid, item, step)
+    monkeypatch.setattr(coord.shares, "_grab", _g)
+    monkeypatch.setattr(coord.shares, "_extract", _e)
+    s, _ = await make(coord, dur=1200)
+    await ready(coord, s["id"])
+    soort = [x[0] for x in volgorde]
+    los = [t for x, t in volgorde if x == "los"]
+    assert soort.index("deel") >= len(los) - sh.WORKERS and len(los) == 60
+    kwart = sorted(los[:15])                            # na een kwart van de losse foto's is heel het venster al grof bekeken
+    assert kwart[0] == s["start"] and max(b - a for a, b in zip(kwart, kwart[1:])) <= 100
+    # met een vermoedelijk tijdstip komt dat eerst
+    s["hint"] = s["start"] + 900
+    over = coord.shares._overview(s, [(1, s["start"], s["end"])])
+    assert all(abs(t - s["hint"]) <= 60 for _, t, _ in over[-5:])
+
+
+async def test_overzicht_mislukt_dan_gewoon_verder(coord, monkeypatch):
+    async def _g(*a):
+        return False
+    monkeypatch.setattr(coord.shares, "_grab", _g)
+    s, _ = await make(coord)
+    await ready(coord, s["id"])
+    p = coord.shares.progress(s["id"])
+    assert p["done"] == p["total"] and not p["failed"] and coord.clips._slots._busy == 0
+
+
+async def test_strook_met_kleine_fotos(hass, coord, hass_client_no_auth):
+    s, keys = await make(coord)
+    await ready(coord, s["id"])
+    cl = await hass_client_no_auth()
+    await call(cl, "open", keys[0], {"code": keys[0]["code"]})
+    ts = coord.shares.frames[s["id"]][1][:8]
+    assert (await cl.post(f"{K}/strookfoto", json={"channel": 1, "ts": ts}, headers={"X-Kijk": keys[0]["token"]})).status == 403   # eerst akkoord
+    await call(cl, "accept", keys[0])
+
+    async def strook(data):
+        return await cl.post(f"{K}/strookfoto", json=data, headers={"X-Kijk": keys[0]["token"]})
+    r = await strook({"channel": 1, "ts": ts})
+    assert r.status == 200 and "no-store" in r.headers["Cache-Control"]
+    im = Image.open(io.BytesIO(await r.read())).convert("RGB")
+    assert im.size == (sh.STRIP_W * sh.STRIP_COLS, sh.STRIP_H * 2)
+    for i in range(8):                                  # elke kleine foto draagt het watermerk
+        x, y = i % sh.STRIP_COLS * sh.STRIP_W, i // sh.STRIP_COLS * sh.STRIP_H
+        assert len(im.crop((x, y, x + sh.STRIP_W, y + sh.STRIP_H)).getcolors(99999)) > 20
+    await strook({"channel": 1, "ts": ts})
+    assert len([x for x in s["viewers"][0]["log"] if "kleine foto" in x[1]]) == 1
+    for fout in ({"channel": 1, "ts": [5]}, {"channel": 2, "ts": ts}, {"channel": 1, "ts": []},
+                 {"channel": 1, "ts": coord.shares.frames[s["id"]][1][:31]}):
+        assert (await strook(fout)).status == 404
+    assert (await strook({"channel": 1, "ts": "x"})).status in (400, 403)

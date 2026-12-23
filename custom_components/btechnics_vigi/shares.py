@@ -52,6 +52,10 @@ MAX_CAMERA_S = 24 * 3600           # venster maal aantal camera's
 MAX_BYTES = 3_000_000_000          # alle dossiers samen
 MIN_FREE = 5_000_000_000           # zoveel blijft er altijd vrij op de schijf van Home Assistant
 PHOTO_BYTES = 150_000              # ruime schatting per foto, om vooraf te weigeren
+OVER_S = 20                        # overzicht vooraf: een foto om de zoveel tijd, elk met een eigen korte replay (ca. 1 s)
+OVER_MAX = 300                     # niet meer dan dit, anders duurt het overzicht langer dan het nut heeft
+STRIP = 30                         # kleine foto's per strook voor de kijkpagina
+STRIP_W, STRIP_H, STRIP_COLS = 256, 144, 6
 GAP_S = 20                         # stopt een deel zoveel te vroeg, dan is de stroom onderbroken: opnieuw ophalen
 KEEP_CLOSED_S = 90 * 86400         # verslag (wie keek, aanduidingen) na het sluiten, zonder beelden
 MAX_VIEWERS = 25
@@ -121,6 +125,22 @@ def watermark(path: Path, text: str, shot: str) -> bytes:
     out = io.BytesIO()
     im.save(out, "JPEG", quality=75)
     return out.getvalue()
+
+
+def strip(paths: list[Path], text: str) -> bytes:
+    """Kleine foto's in een beeld, elk met de naam van de kijker: zo beweegt het beeld meteen mee bij het schuiven."""
+    from PIL import Image  # noqa: PLC0415
+    out = Image.new("RGB", (STRIP_W * STRIP_COLS, STRIP_H * -(-len(paths) // STRIP_COLS)))
+    lay = _overlay((STRIP_W, STRIP_H), text)
+    for i, p in enumerate(paths):
+        with Image.open(p) as im:
+            im.draft("RGB", (STRIP_W, STRIP_H))      # meteen verkleind decoderen, veel lichter voor de Pi
+            im = im.convert("RGB").resize((STRIP_W, STRIP_H))
+        im.paste(lay, (0, 0), lay)
+        out.paste(im, (i % STRIP_COLS * STRIP_W, i // STRIP_COLS * STRIP_H))
+    buf = io.BytesIO()
+    out.save(buf, "JPEG", quality=65)
+    return buf.getvalue()
 
 
 class _FragJob:
@@ -625,6 +645,21 @@ class ShareManager:
         return data
 
     # ---------- vloeiend fragment ----------
+    async def strook(self, s: dict, v: dict, ch: int, ts: list[int]) -> bytes | None:
+        have = set(self.frames.get(s["id"], {}).get(ch, []))
+        if not 0 < len(ts) <= STRIP or not have.issuperset(ts):
+            return None
+        try:
+            data = await self.hass.async_add_executor_job(
+                strip, [self.folder / s["id"] / str(ch) / f"{t}.jpg" for t in ts], self._marks(v, ts[0])[0])
+        except OSError:
+            return None
+        if ch not in v.setdefault("small", []):
+            v["small"].append(ch)
+            self._log(v, f"kleine foto's geladen: {next(c['name'] for c in self._channels(s) if c['channel'] == ch)}")
+            self._save()
+        return data
+
     @staticmethod
     def _marks(v: dict, ts: float) -> tuple[str, str]:
         """Tekst over het beeld, en het uur van de opname voor het balkje."""
@@ -834,7 +869,8 @@ class ShareManager:
                     p["done"] += 1
                 else:
                     left.append(item)
-            workers = [asyncio.ensure_future(self._worker(s, left, p)) for _ in range(WORKERS)]
+            over = self._overview(s, left)
+            workers = [asyncio.ensure_future(self._worker(s, left, p, over)) for _ in range(WORKERS)]
             try:
                 await asyncio.gather(*workers)
             finally:
@@ -880,8 +916,69 @@ class ShareManager:
         i = min(range(len(left)), key=lambda k: min((abs((left[k][1] + left[k][2]) / 2 - h) for h in hints), default=left[k][1]))
         return left.pop(i)
 
-    async def _worker(self, s: dict, left: list, p: dict) -> None:
+    def _overview(self, s: dict, left: list) -> list[tuple[int, int, int]]:
+        """Plekken voor het overzicht (kanaal, tijdstip, einde van dat deel), de dringendste achteraan.
+
+        De recorder speelt nooit sneller dan echt, maar een replay openen duurt maar 0,3 s (gemeten 24/12/2026). Losse
+        foto's over het hele venster geven dus na een minuut al een bruikbaar beeld, het klaarzetten vult daarna aan."""
+        step = max(OVER_S, sum(b - a for _, a, b in left) // OVER_MAX)
+        spots = [(ch, t, b) for ch, a, b in left for t in range(a, b - 2, step)]
+        hints = [h for h in [s["hint"], *(v.get("hint") for v in s["viewers"])] if h]
+        n = {x: i for i, x in enumerate(sorted(spots, key=lambda x: (x[0], x[1])))}
+        near = {x: min((abs(x[1] - h) for h in hints), default=9e9) for x in spots}
+        # eerst een minuut rond het vermoedelijke tijdstip, dan heel het venster grof en daarna fijner
+        return sorted(spots, key=lambda x: (near[x] > 60, (n[x] % 4 != 0) + (n[x] % 2 != 0), near[x], x[1]), reverse=True)
+
+    async def _grab(self, sid: str, ch: int, ts: int, end: int) -> bool:
+        """Een enkele foto: replay openen, het eerste sleutelbeeld nemen en weer dicht."""
+        d = self.folder / sid / str(ch)
+        out, tmp = d / f"{ts}.jpg", d / f"{ts}.tmp.jpg"
+        await self.coord.client.ensure_clock()
+
+        def _has() -> bool:
+            d.mkdir(parents=True, exist_ok=True)
+            return out.exists()
+        if not await self.hass.async_add_executor_job(_has):
+            proc = await asyncio.create_subprocess_exec(
+                self.coord.clips._binary(), "-hide_banner", "-nostdin", "-y", "-skip_frame", "nokey",  # noqa: SLF001
+                "-rtsp_transport", "tcp", "-timeout", "5000000", "-analyzeduration", "500000", "-probesize", "500000",
+                "-i", self.coord.client.replay_url(ch, ts, min(end, ts + 10)), "-map", "0:v:0", "-frames:v", "1",
+                "-vf", f"scale={WIDTH}:-2:flags=area", "-q:v", "5", "-f", "image2", "-update", "1", str(tmp),
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+            run = (time.monotonic(), proc, {})
+            self._running.append(run)
+            try:
+                await asyncio.wait_for(proc.wait(), 10)
+            except asyncio.TimeoutError:
+                pass
+            finally:
+                self._running.remove(run)
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
+
+            def _keep() -> bool:
+                if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size:
+                    tmp.replace(out)
+                    return True
+                tmp.unlink(missing_ok=True)
+                return False
+            if not await self.hass.async_add_executor_job(_keep):
+                return False
+        self._add_frames(sid, ch, [ts])
+        return True
+
+    async def _worker(self, s: dict, left: list, p: dict, over: list) -> None:
         slots = self.coord.clips._slots  # noqa: SLF001
+        mis = 0
+        while over and mis < 5:            # lukt het niet, dan gewoon verder met de volledige delen
+            job = _Job()
+            await slots.acquire(job)
+            try:
+                if over:
+                    mis = 0 if await self._grab(s["id"], *over.pop()) else mis + 1
+            finally:
+                slots.release()
         while left:
             if await self.hass.async_add_executor_job(self._size_left) <= 0:
                 raise ShareError("te weinig vrije schijfruimte op Home Assistant")
@@ -957,10 +1054,26 @@ class ShareManager:
         run = (time.monotonic(), proc, flag)
         self._running.append(run)
         tail = b""
-        t0 = time.monotonic()
+        t0 = shown = time.monotonic()
+        got: list[int] = []
+
+        def _move(keep: int) -> list[int]:
+            """Foto's die af zijn op hun plaats zetten; de laatste (keep) wordt misschien nog geschreven."""
+            ts = []
+            for ms in sorted(int(f.stem) for f in work.glob("*.jpg"))[:-keep or None]:
+                f, t = work / f"{ms}.jpg", a + round(ms / 1000)
+                if t < b and f.stat().st_size:
+                    f.replace(d / f"{t}.jpg")
+                    ts.append(t)
+            return ts
         try:
             while True:
                 chunk = await asyncio.wait_for(proc.stderr.read(4096), timeout=60)
+                if chunk and time.monotonic() - shown > 4:      # niet wachten tot heel het deel af is
+                    shown = time.monotonic()
+                    new = await self.hass.async_add_executor_job(_move, 1)
+                    got += new
+                    self._add_frames(sid, ch, new)
                 if not chunk:
                     break
                 tail = (tail + chunk)[-4000:]
@@ -982,18 +1095,13 @@ class ShareManager:
         if proc.returncode != 0:
             return "fout", err
 
-        def _move() -> list[int]:
-            ts = []
-            for f in work.glob("*.jpg"):
-                t = a + round(int(f.stem) / 1000)
-                if t < b and f.stat().st_size:
-                    f.replace(d / f"{t}.jpg")
-                    ts.append(t)
+        ts = got + await self.hass.async_add_executor_job(_move, 0)
+
+        def _end() -> None:
             shutil.rmtree(work, True)
-            if ts and max(ts) >= b - GAP_S:
+            if ts and ts[-1] >= b - GAP_S:
                 (d / f"{a}_{b}.ok").touch()
-            return sorted(ts)
-        ts = await self.hass.async_add_executor_job(_move)
+        await self.hass.async_add_executor_job(_end)
         if not ts:
             return "fout", err
         self._add_frames(sid, ch, ts)
