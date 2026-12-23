@@ -523,7 +523,7 @@ class BtechnicsVigiCard extends HTMLElement {
         <div class="sub">Daarna volgen de link, tot wanneer hij werkt en de vraag om hem niet door te sturen.</div>
         <div class="drow"><button class="prim" type="submit">Versturen naar ${wacht.length} ${wacht.length === 1 ? "kijker" : "kijkers"}</button></div></form>`
         : `<div class="err">WhatsApp is nu niet beschikbaar in Home Assistant. Kopieer de links en codes hieronder.</div>`) : ""}
-      ${s.viewers.some((v) => keys[v.id]) ? `<div class="keywarn">Kopieer de links en codes nu, na het sluiten van dit tabblad zijn ze weg. Stuur de code apart van de link.</div>` : ""}
+      ${s.open && s.viewers.some((v) => keys[v.id]) ? `<div class="keywarn">Kopieer de links en codes nu, na het sluiten van dit tabblad zijn ze weg. Stuur de code apart van de link.</div>` : ""}
       <div class="vlist">${s.viewers.map((v) => `<div class="vw" data-id="${esc(v.id)}"><div class="vtop"><b>${esc(v.name)}</b><span class="sub">${esc(st(v))}</span></div>
         ${seen(v) ? `<div class="sub">${esc(seen(v))}</div>` : ""}
         ${keys[v.id] && s.open && !v.revoked ? `<div class="keys"><code>${esc(keys[v.id].link)}</code><div class="drow"><button class="nav" data-copy="link">Link kopiëren</button><button class="nav" data-copy="code">Code ${esc(keys[v.id].code)} kopiëren</button></div></div>` : ""}
