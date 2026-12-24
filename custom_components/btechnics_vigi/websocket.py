@@ -432,7 +432,7 @@ async def ws_share_create(hass, connection, msg):
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/action", vol.Optional("entry_id"): str,
                                   vol.Required("share_id"): str,
-                                  vol.Required("action"): vol.In(["add", "renew", "revoke", "close", "delete", "restart", "send"]),
+                                  vol.Required("action"): vol.In(["add", "renew", "revoke", "close", "delete", "restart", "send", "preview"]),
                                   vol.Optional("viewer"): str, vol.Optional("name"): str,
                                   vol.Optional("contact"): str, vol.Optional("intro"): str})
 @websocket_api.async_response
@@ -452,6 +452,8 @@ async def ws_share_action(hass, connection, msg):
         elif act == "send":
             await m.send_link(sid, msg.get("viewer", ""), msg.get("intro", ""), _kijk_base(hass))
             m.note(who, f"link via WhatsApp verstuurd naar {m._viewer(m.get(sid), msg['viewer'])['name']}", m.get(sid))  # noqa: SLF001
+        elif act == "preview":
+            key = await m.preview(sid, connection.user)
         elif act == "revoke":
             await m.revoke(sid, msg.get("viewer", ""))
             m.note(who, f"toegang gestopt voor {m._viewer(m.get(sid), msg['viewer'])['name']}", m.get(sid))  # noqa: SLF001

@@ -39,12 +39,13 @@ Dossiers (v0.7.0)
 Een tijdsvenster laten bekijken door mensen zonder account, bijvoorbeeld om een feit op te helderen. In de kaart, tabblad Dossiers:
 
 1. Kies camera's, dag, venster (max. 12 uur, niet ouder dan 30 dagen), reden en kijkers.
-2. Home Assistant maakt om de 2 seconden een foto van de opname, bij grote dossiers om de 6 seconden. Rond een moment kan de kijker 20 seconden vloeiend bekijken (5 beelden per seconde, met zijn naam erin). Wie zelf opnames bekijkt krijgt voorrang op de recorder. Eerst komt er over het hele venster een los beeld om de 20 seconden, daarna de rest. Kleine voorbeelden worden vooraf geladen, zodat het beeld meteen meebeweegt met de schuif.
+2. Home Assistant haalt de opname op als doorlopend beeld, plus een foto om de 2 seconden voor het schuiven en voor 10x. De kijker hoeft daar niet op te wachten: waar hij ook begint, daar start meteen een replay van de recorder. Wie zelf opnames bekijkt krijgt voorrang op de recorder, dan een kijker die wacht, dan het klaarzetten.
 3. Elke kijker krijgt een eigen link en een code. De link hangt daarna vast aan dat toestel en vervalt vanzelf.
-4. De kijker zoekt in de foto's, met zijn naam erin gebrand, en duidt het moment aan. Er is geen download en geen video. Een schermopname kan niet belet worden.
-5. Bij stoppen of vervallen worden de foto's gewist. Het verslag (wie keek, wat werd aangeduid) blijft 90 dagen.
+4. De kijker zoekt met een tijdlijn en duidelijke knoppen (1 seconde, 10 seconden, 1 minuut, 1x, 2x, 10x), op de seconde, en duidt het moment aan. Zijn naam staat over het beeld. Er is geen download: het beeld gaat versleuteld naar de pagina. In de foto's is de naam ingebrand, over het lopende beeld tekent de pagina hem. Een schermopname of iemand die kan programmeren kan je daarmee niet helemaal tegenhouden, wel staat in het verslag wie wat bekeek.
+5. Met "Bekijken zoals een kijker" opent de beheerder dezelfde pagina zelf, zonder code en 2 uur lang.
+6. Bij stoppen of vervallen worden de beelden gewist. Het verslag (wie keek, wat werd aangeduid) blijft 90 dagen.
 
-Schijfruimte: de foto's van alle dossiers samen nemen maximaal 3 GB in en er blijft altijd 5 GB vrij op Home Assistant. Past een nieuw dossier daar niet in, dan wordt het geweigerd. De foto's staan op de schijf in de map .cache, die Home Assistant niet meeneemt in de back-ups, en worden gewist als het dossier gestopt wordt of vervalt.
+Schijfruimte: een uur beeld van een camera is ongeveer 1,5 GB. Alle dossiers samen nemen maximaal 12 GB in, een dossier telt maximaal 6 uur beeld (camera's samen) en er blijft altijd 10 GB vrij op Home Assistant. Past een nieuw dossier daar niet in, dan wordt het geweigerd. De beelden staan op de schijf in de map .cache, die Home Assistant niet meeneemt in de back-ups, en worden gewist als het dossier gestopt wordt of vervalt.
 
 Berichten via WhatsApp (v0.9.0): in de Kijkerslijst bewaar je namen en gsm-nummers. Is er een WhatsApp Gateway met de dienst whatsapp.send_message, dan verstuur je de persoonlijke links met een knop. De code zit er niet bij: de kijker vraagt hem op bij het openen, hij komt op het nummer uit de lijst en werkt 10 minuten. Zonder gateway kopieer je link en code zelf. Bij het sluiten van een dossier wordt het nummer daar gewist, in de lijst blijft het tot je het verwijdert.
 

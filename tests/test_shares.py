@@ -11,6 +11,7 @@ import pytest
 from PIL import Image, ImageChops
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.btechnics_vigi import ophalen as op
 from custom_components.btechnics_vigi import shares as sh
 from custom_components.btechnics_vigi.api import VigiClient, VigiError
 from custom_components.btechnics_vigi.clips import ClipManager
@@ -30,6 +31,8 @@ async def coord(hass, tmp_path, monkeypatch):
     os.chmod(run, 0o755)
     monkeypatch.setattr(ClipManager, "_binary", lambda self: str(run))
     monkeypatch.setattr(hass.config, "config_dir", str(tmp_path / "config"))
+    for m in (op, sh):                 # de schijf van de testmachine telt niet mee
+        monkeypatch.setattr(m, "MIN_FREE", 0)
 
     async def devices(self):
         return [{"channel": 1, "name": "Toog", "alias": None, "online": True, "ip": "x", "mac": "y"},
@@ -179,7 +182,7 @@ async def test_stoppen_en_vervallen_wissen_de_fotos(coord, hass_client_no_auth, 
     klok.extra = 0
     s, _ = await make(coord, dur=1200)
     await coord.shares.close(s["id"])                                              # tijdens het klaarzetten
-    assert not (coord.shares.folder / s["id"]).exists() and not coord.shares._running
+    assert not (coord.shares.folder / s["id"]).exists() and not coord.shares._delen and not coord.clips._slots._busy
 
 
 async def test_grenzen(coord):
@@ -195,9 +198,11 @@ async def test_bekijken_krijgt_voorrang(coord, monkeypatch):
     monkeypatch.setenv("FAKE_SLOW", "1.5")
     s, _ = await make(coord, dur=1200)
     t = time.monotonic()
-    while len(coord.shares._running) < 3 and time.monotonic() - t < 5:
+    def lopend():
+        return [d for d in coord.shares._delen[s["id"]] if d.b > d.a and d.proc]
+    while len(lopend()) < 3 and time.monotonic() - t < 8:
         await asyncio.sleep(0.02)
-    assert len(coord.shares._running) == 3
+    assert len(lopend()) == 3
     t = time.monotonic()
     clip = await coord.clips.start(1, "Toog", int(time.time()) - 900, int(time.time()) - 890, [], "Matthias")
     while clip.state != "ready" and time.monotonic() - t < 5:
@@ -210,13 +215,55 @@ async def test_bekijken_krijgt_voorrang(coord, monkeypatch):
     assert coord.clips._slots._busy == 0
 
 
-async def test_hint_eerst(coord):
-    s, _ = await make(coord, dur=1200)
-    left = [(1, s["start"] + i * 120, s["start"] + i * 120 + 120) for i in range(10)]
-    s["hint"] = s["start"] + 700
-    assert coord.shares._next(s, left)[1] == s["start"] + 600
-    s["viewers"][0]["hint"] = s["start"] + 1150
-    assert coord.shares._next(s, left)[1] == s["start"] + 1080
+async def stil(c, monkeypatch, **kw):
+    """Dossier met enkel de lijst van de recorder: niets wordt opgehaald tenzij een kijker het vraagt."""
+    async def niets(*a):
+        await asyncio.sleep(3600)
+    monkeypatch.setattr(c.shares, "_worker", niets)
+    s, keys = await make(c, **{"dur": 1200, **kw})
+    t = time.monotonic()
+    while not c.shares.parts.get(s["id"]) and time.monotonic() - t < 5:
+        await asyncio.sleep(0.01)
+    return s, keys
+
+
+async def binnen(cl, key, wacht_mee=True):
+    d = await call(cl, "open", key, {"code": key["code"]})
+    return await call(cl, "accept", key) if wacht_mee else d
+
+
+async def beeld(cl, key, ch, ms, n=1, code=200):
+    """Zoals de kijkpagina: vragen, ontcijferen en in stukken delen."""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    r = await cl.post(f"{K}/beeld", json={"channel": ch, "ms": ms, "n": n}, headers={"X-Kijk": key["token"]})
+    assert r.status == code, await r.text()
+    assert "no-store" in r.headers["Cache-Control"]
+    if "X-Stukken" not in r.headers:
+        return await r.json()
+    raw = await r.read()
+    assert b"ftyp" not in raw and b"rtsp" not in raw, "niet versleuteld"
+    info = await call(cl, "info", key)
+    dec = Cipher(algorithms.AES(bytes.fromhex(info["sleutel"])), modes.CTR(raw[:16])).decryptor()
+    klaar, uit = dec.update(raw[16:]) + dec.finalize(), []
+    for x in r.headers["X-Stukken"].split(","):
+        a, d, lengte = map(int, x.split(":"))
+        uit.append((a, d, klaar[:lengte]))
+        klaar = klaar[lengte:]
+    assert not klaar
+    return uit
+
+
+async def test_hint_eerst(coord, monkeypatch):
+    s, _ = await stil(coord, monkeypatch)
+    m, sid, a = coord.shares, s["id"], s["start"]
+    assert m._kies(s).a == a
+    s["hint"] = a + 700
+    d = m._kies(s)
+    assert (d.a, d.b) == (a + 670, a + 790)                                        # vanaf een halve minuut ervoor
+    m._plek[sid]["v"] = (1, a + 300, time.monotonic())                             # wie nu kijkt gaat voor
+    assert m._kies(s).a == a + 300
+    m.video[sid][1] = [((a + 300) * 1000, 60_000)]
+    assert m._kies(s).a == a + 360                                                 # en dan wat daarop volgt
 
 
 async def test_herstart_houdt_dossier_en_fotos(hass, coord, hass_client_no_auth):
@@ -240,19 +287,19 @@ async def test_afgebroken_stroom_geeft_geen_stil_gat(coord, monkeypatch, tmp_pat
     cut = tmp_path / "kort"
     monkeypatch.setenv("FAKE_CUT_FILE", str(cut))
     echt = asyncio.sleep
-    monkeypatch.setattr(sh.asyncio, "sleep", lambda s: echt(min(s, .05)))
+    monkeypatch.setattr(op.asyncio, "sleep", lambda s: echt(min(s, .05)))
     cut.write_text("1")                                    # een keer afgebroken: opnieuw ophalen vult het gat
     s, _ = await make(coord, dur=120)
     await ready(coord, s["id"])
     fr = coord.shares.frames[s["id"]][1]
-    assert max(b - a for a, b in zip(fr, fr[1:])) <= 7 and s["end"] - fr[-1] <= sh.GAP_S
+    assert max(b - a for a, b in zip(fr, fr[1:])) <= 3 and s["end"] - fr[-1] <= 3
     assert coord.shares.progress(s["id"])["failed"] == 0
     cut.write_text("altijd")                               # blijft afbreken: wat er is tonen, en het melden
     s, _ = await make(coord, dur=120)
     await ready(coord, s["id"])
     p = coord.shares.progress(s["id"])
-    assert p["failed"] == 1 and "onvolledig" in p["error"] and p["photos"]
-    assert not list((coord.shares.folder / s["id"]).rglob("*.ok"))
+    assert p["failed"] == 60 and "konden niet opgehaald worden" in p["error"] and p["photos"]
+    assert not list((coord.shares.folder / s["id"]).rglob("*.tmp*"))
 
 
 async def test_recorder_weg(coord, monkeypatch):
@@ -260,7 +307,7 @@ async def test_recorder_weg(coord, monkeypatch):
         raise VigiError("weg")
     real = asyncio.sleep
     monkeypatch.setattr(VigiClient, "record_search", stuk)
-    monkeypatch.setattr(sh.asyncio, "sleep", lambda s: real(0))
+    monkeypatch.setattr(op.asyncio, "sleep", lambda s: real(0))
     s, _ = await make(coord)
     t = time.monotonic()
     while coord.shares.progress(s["id"])["state"] == "bezig" and time.monotonic() - t < 5:
@@ -449,14 +496,16 @@ async def test_opname_bekeken_komt_in_register(hass, coord, hass_admin_user):
 async def test_schijf_loopt_niet_vol(hass, coord, hass_admin_user, monkeypatch):
     m, now, gb = coord.shares, int(time.time()), 10**9
     k = dict(title="T", reason="reden", channels=[1], start=now - 3700, end=now - 100, hint=None, hours=24, viewers=["Een"])
-    for free, used, fout in ((5.05 * gb, 0, "schijfruimte"), (40 * gb, 2.95 * gb, "Alle dossiers samen")):
+    for x in (op, sh):
+        monkeypatch.setattr(x, "MIN_FREE", 10 * gb)
+    for free, used, fout in ((10.05 * gb, 0, "schijfruimte"), (40 * gb, 11.95 * gb, "Alle dossiers samen")):
         monkeypatch.setattr(m, "usage", lambda f=free, u=used: (f, u))
         with pytest.raises(sh.ShareError, match=fout):
             await m.create(hass_admin_user, **k)
         assert not m.shares and m._size_left() < 0.1 * gb
     # ook wat nog klaargezet wordt telt mee
-    monkeypatch.setattr(m, "usage", lambda: (40 * gb, 2.8 * gb))
-    m.prep["ander"] = {"state": "bezig", "total": 60, "done": 0, "failed": 0}
+    monkeypatch.setattr(m, "usage", lambda: (40 * gb, 10 * gb))
+    m.prep["ander"] = {"state": "bezig", "total": 3600, "failed": 0}
     with pytest.raises(sh.ShareError, match="Alle dossiers samen"):
         await m.create(hass_admin_user, **k)
     m.prep.clear()
@@ -480,94 +529,141 @@ async def test_foto_s_op_schijf_buiten_de_back_up(hass, coord, hass_admin_user):
     assert not coord.shares.folder.exists()
 
 
-async def test_vloeiend_fragment(hass, coord, hass_admin_user, hass_client_no_auth, monkeypatch):
-    m, now = coord.shares, int(time.time())
-    s, keys = await m.create(hass_admin_user, title="T", reason="reden", channels=[1], start=now - 3600, end=now - 3400,
-                             hint=None, hours=24, viewers=["Een"])
-    assert s["step"] == sh.STEP_S
-    for _ in range(200):
-        if m.progress(s["id"])["state"] == "klaar":
-            break
-        await asyncio.sleep(0.05)
-    assert m.progress(s["id"])["photos"] == 100                       # een foto om de 2 s
-    cl, key = await hass_client_no_auth(), keys[0]
-    await call(cl, "open", key, {"code": key["code"]})
-    await call(cl, "fragment", key, {"channel": 1, "ts": s["start"] + 100}, 403)     # eerst de afspraken
-    d = await call(cl, "accept", key)
-    assert (await call(cl, "info", key, {"stand": d["stand"]})) == {"zelfde": True}
-    await call(cl, "fragment", key, {"channel": 2, "ts": s["start"] + 100}, 403)     # camera niet in het dossier
-    await call(cl, "fragment", key, {"channel": 1, "ts": s["end"] + 100}, 403)
-    for _ in range(200):
-        f = await call(cl, "fragment", key, {"channel": 1, "ts": s["start"] + 100})
-        if f["state"] != "bezig":
-            break
-        await asyncio.sleep(0.05)
-    assert f["state"] == "klaar" and len(f["frames"]) == 100 and f["start"] == s["start"] + 90
-    r = await cl.post(f"{K}/fragfoto", json={"id": f["id"], "ms": f["frames"][5]}, headers={"X-Kijk": key["token"]})
-    kaal = m._frag_dir(s["id"], m.frags[s["id"]][f["id"]]) / f"{f['frames'][5]}.jpg"
-    img = Image.open(io.BytesIO(await r.read()))
-    assert r.status == 200 and "no-store" in r.headers["Cache-Control"]
-    assert ImageChops.difference(img.convert("RGB"), Image.open(kaal).convert("RGB")).getextrema()[0][1] > 20   # naam erin
-    for bad in ({"id": f["id"], "ms": 7}, {"id": "../../x", "ms": 0}):
-        assert (await cl.post(f"{K}/fragfoto", json=bad, headers={"X-Kijk": key["token"]})).status == 404
-    # hetzelfde moment en vlakbij: geen nieuw fragment; aan de rand schuift het venster naar binnen
-    assert (await call(cl, "fragment", key, {"channel": 1, "ts": s["start"] + 103}))["id"] == f["id"]
-    assert (await call(cl, "fragment", key, {"channel": 1, "ts": s["end"] - 1}))["end"] == s["end"]
-    assert sum("fragment bekeken" in x["what"] for x in m.register) == 1
-    monkeypatch.setattr(sh, "MAX_FRAGS", 2)
-    await call(cl, "fragment", key, {"channel": 1, "ts": s["start"] + 30}, 403)
-    await m.close(s["id"])
-    assert not m.frags and not (m.folder / s["id"]).exists()
-    assert not coord.clips._slots._busy
+async def test_beeld_meteen_en_overal(coord, hass_client_no_auth, monkeypatch):
+    """Klacht 24/12/2026: in een net gemaakt dossier moet het beeld meteen lopen, waar de kijker ook begint."""
+    monkeypatch.setenv("FAKE_TEMPO", ".1")
+    s, (key,) = await stil(coord, monkeypatch)
+    m, sid, a = coord.shares, s["id"], s["start"] * 1000
+    cl = await hass_client_no_auth()
+    await binnen(cl, key, False)
+    await beeld(cl, key, 1, a + 600_500, code=403)                                 # eerst de afspraken
+    await call(cl, "accept", key)
+    t = time.monotonic()
+    x = await beeld(cl, key, 1, a + 600_500)
+    assert time.monotonic() - t < 2 and x[0][:2] == (a + 600_000, 2000)
+    assert b"hvc1" in x[0][2] and b"hev1" not in x[0][2] and x[0][2].endswith(b" 0")
+    pos = a + 602_000                                                              # doorkijken zonder gat of dubbel stuk
+    while pos < a + 612_000:
+        for van, duur, _ in await beeld(cl, key, 1, pos, 5):
+            assert van == pos
+            pos += duur
+    assert len(m._delen[sid]) == 1
+    await beeld(cl, key, 1, a + 100_000)                                           # verspringen: het vorige deel stopt
+    await asyncio.sleep(.2)
+    assert [d.a for d in m._delen[sid]] == [s["start"] + 100]
+    assert (await beeld(cl, key, 1, a + 604_000))[0][0] == a + 604_000             # wat binnen was blijft
+    log = [x[1] for x in s["viewers"][0]["log"] if "video bekeken" in x[1]]
+    assert len(log) == 3                                                           # drie keer ergens gaan kijken, geen regel per vraag
+    for ch, ms in ((2, a), (1, a - 5000), (1, s["end"] * 1000 + 5000)):
+        await beeld(cl, key, ch, ms, code=403)
+    await m.close(sid)
+    assert not coord.clips._slots._busy and not (m.folder / sid).exists()
 
 
-async def test_fragment_afgebroken_en_groot_dossier(hass, coord, hass_admin_user, monkeypatch):
-    m, now, gb = coord.shares, int(time.time()), 10**9
-    monkeypatch.setattr(m, "usage", lambda: (40 * gb, 0))
-    assert await m._check_room(3600) == sh.STEP_S and await m._check_room(8 * 3600) == sh.LONG_STEP_S
-    monkeypatch.undo()
-    s = {"id": "x", "start": now - 3600, "end": now - 3400, "channels": [{"channel": 1, "name": "Toog"}]}
-    v = {"id": "v", "name": "Een", "log": []}
-    m.frames["x"] = {1: [now - 3500]}
+async def test_twee_kijkers_een_replay(coord, hass_client_no_auth, monkeypatch):
+    monkeypatch.setenv("FAKE_TEMPO", ".1")
+    s, (k1, k2) = await stil(coord, monkeypatch, viewers=("Sam", "Noor"))
+    a = s["start"] * 1000
+    c1, c2 = await hass_client_no_auth(), await hass_client_no_auth()
+    await binnen(c1, k1), await binnen(c2, k2)
+    x, y = await asyncio.gather(beeld(c1, k1, 1, a + 50_000), beeld(c2, k2, 1, a + 51_000))
+    assert x == y and len(coord.shares._delen[s["id"]]) == 1
+    await beeld(c1, k1, 1, a + 500_000)                                            # Sam springt weg, Noor kijkt door
+    assert (await beeld(c2, k2, 1, a + 52_000))[0][0] == a + 52_000
+    assert len(coord.shares._delen[s["id"]]) == 2
+    i1, i2 = await call(c1, "info", k1), await call(c2, "info", k2)
+    assert i1["sleutel"] != i2["sleutel"]
 
-    async def kapot(f, d):
-        d.mkdir(parents=True, exist_ok=True)
-        return [], "stroom weg"
-    real = asyncio.sleep
-    monkeypatch.setattr(m, "_run_fragment", kapot)
-    monkeypatch.setattr("custom_components.btechnics_vigi.shares.asyncio.sleep", lambda t: real(0))
-    assert (await m.fragment(s, v, 1, now - 3500))["state"] == "bezig"
-    f = next(iter(m.frags["x"].values()))
-    await asyncio.wait_for(f["task"], 5)
-    assert f["state"] == "fout" and not m._frag_dir("x", f).exists() and not coord.clips._slots._busy
-    with pytest.raises(sh.ShareError):
-        await m.fragment(s, v, 1, now - 3450)            # geen foto in de buurt
+
+async def test_stuk_zonder_opname(coord, hass_client_no_auth, monkeypatch):
+    now = int(time.time())
+    s, (key,) = await stil(coord, monkeypatch, start=now - 2100, end=now - 1200)   # geen opname van -1800 tot -1500
+    cl = await hass_client_no_auth()
+    d = await binnen(cl, key)
+    rel = d["channels"][0]["opname"]
+    assert len(rel) == 2 and 295 <= rel[1][0] - rel[0][1] <= 305
+    r = await beeld(cl, key, 1, (now - 1700) * 1000)
+    assert abs(r["geen"] - (now - 1500) * 1000) <= 2000
+    x = await beeld(cl, key, 1, int(r["geen"]) + 100)
+    assert x[0][0] <= r["geen"] + 100
+
+
+async def test_kijker_krijgt_voorrang_op_klaarzetten(coord, hass_client_no_auth, monkeypatch):
+    monkeypatch.setenv("FAKE_TEMPO", ".1")
+    s, (key,) = await make(coord, dur=2400)
+    cl = await hass_client_no_auth()
+    await binnen(cl, key)
+    m, sid = coord.shares, s["id"]
+    t = time.monotonic()
+    while sum(d.b > d.a for d in m._delen[sid]) < 3 and time.monotonic() - t < 15:
+        await asyncio.sleep(.02)
+    t = time.monotonic()
+    x = await beeld(cl, key, 1, (s["start"] + 1500) * 1000)
+    assert x[0][0] == (s["start"] + 1500) * 1000 and time.monotonic() - t < 2
+    monkeypatch.setenv("FAKE_TEMPO", "0")
+    await ready(coord, sid, sec=30)
+    v = m.video[sid][1]
+    gaten = [b[0] - sum(a) for a, b in zip(v, v[1:]) if b[0] - sum(a) >= 3000]
+    assert len(gaten) == 1 and 295_000 < gaten[0] < 305_000, gaten                 # enkel waar er geen opname is
+    p = m.progress(sid)
+    assert not p["failed"] and p["done"] == p["total"]
+
+
+async def test_bekijken_zoals_een_kijker(hass, coord, hass_ws_client, hass_client_no_auth, hass_admin_user, klok):
+    s, _ = await make(coord)
+    await ready(coord, s["id"])
+    ws = await hass_ws_client(hass)
+
+    async def vraag(i):
+        await ws.send_json({"id": i, "type": f"{DOMAIN}/share/action", "share_id": s["id"], "action": "preview"})
+        return await ws.receive_json()
+    key = {"token": (await vraag(1))["result"]["keys"][0]["token"]}
+    a, b = await hass_client_no_auth(), await hass_client_no_auth()
+    assert not (await call(a, "info", key))["accepted"]                            # geen code nodig
+    assert (await call(a, "accept", key))["preview"]
+    assert await beeld(a, key, 1, s["start"] * 1000)
+    await call(b, "info", key, code=403)                                           # een keer te gebruiken
+    klok.extra = sh.PREVIEW_S + 5
+    await call(a, "info", key, code=403)
+    klok.extra = 0
+    await vraag(2)
+    assert len(s["viewers"]) == 2                                                  # de vorige is vervangen
+    hass_admin_user.groups = []
+    assert (await vraag(3))["error"]["code"] == "unauthorized"
+
+
+def test_rekenen_met_stukken():
+    assert op.aftrekken([(0, 100)], [(10, 20), (50, 200)], 1) == [(0, 10), (20, 50)]
+    assert op.aftrekken([(0, 100)], [(2, 99)], 3) == []
+    assert op.aftrekken([(0, 100)], [(0, 60), (40, 70)], 1) == [(70, 100)]
+    assert op.samen([(5, 9), (0, 5), (12, 14)], 0) == [[0, 9], [12, 14]]
 
 
 async def test_overzicht_eerst(hass, coord, monkeypatch):
     """Eerst losse foto's over het hele venster, dan pas de volledige delen (klacht "laden is traag", 24/12/2026)."""
     volgorde = []
-    grab, extract = coord.shares._grab, coord.shares._extract
+    grab, haal = coord.shares._grab, coord.shares._haal
 
     async def _g(sid, ch, ts, end):
         volgorde.append(("los", ts))
         return await grab(sid, ch, ts, end)
 
-    async def _e(sid, item, step):
-        volgorde.append(("deel", item[1]))
-        return await extract(sid, item, step)
+    async def _e(s, p, deel):
+        volgorde.append(("deel", deel.a))
+        return await haal(s, p, deel)
     monkeypatch.setattr(coord.shares, "_grab", _g)
-    monkeypatch.setattr(coord.shares, "_extract", _e)
+    monkeypatch.setattr(coord.shares, "_haal", _e)
     s, _ = await make(coord, dur=1200)
     await ready(coord, s["id"])
     soort = [x[0] for x in volgorde]
     los = [t for x, t in volgorde if x == "los"]
-    assert soort.index("deel") >= len(los) - sh.WORKERS and len(los) == 60
+    assert soort.index("deel") >= len(los) - op.WORKERS and len(los) == 60
     kwart = sorted(los[:15])                            # na een kwart van de losse foto's is heel het venster al grof bekeken
     assert kwart[0] == s["start"] and max(b - a for a, b in zip(kwart, kwart[1:])) <= 100
     # met een vermoedelijk tijdstip komt dat eerst
     s["hint"] = s["start"] + 900
-    over = coord.shares._overview(s, [(1, s["start"], s["end"])])
+    coord.shares.video[s["id"]][1] = []
+    over = coord.shares._overview(s)
     assert all(abs(t - s["hint"]) <= 60 for _, t, _ in over[-5:])
 
 

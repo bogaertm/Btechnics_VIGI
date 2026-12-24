@@ -5,9 +5,10 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.10.0";
+const VIGI_VERSION = "0.11.0";
 
 // Soort beeld uit de kop van een mp4 (avcC of hvcC), zoals MediaSource het wil horen. null = kop nog niet volledig.
+const mins = (s) => { const n = Math.max(1, Math.round(s / 60)); return n < 2 ? "1 minuut" : n + " minuten"; };
 function mp4Codec(u) {
   const zoek = (n) => { const c = [...n].map((x) => x.charCodeAt(0)); for (let i = 0; i < u.length - 20; i++) if (u[i] === c[0] && u[i + 1] === c[1] && u[i + 2] === c[2] && u[i + 3] === c[3]) return i + 4; return -1; };
   if (zoek("moof") < 0) return null;
@@ -455,7 +456,7 @@ class BtechnicsVigiCard extends HTMLElement {
         <span class="sub">${esc(this._dosWin(s))}</span><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span>
         <span class="sub">${s.viewers.length} ${s.viewers.length === 1 ? "kijker" : "kijkers"}, ${s.moments.length} ${s.moments.length === 1 ? "aanduiding" : "aanduidingen"}</span></button>`).join("")
         || `<div class="empty">Nog geen dossiers.</div>`}</div>
-      ${this._disk ? `<div class="sub" id="ddisk">Schijf: dossiers nemen ${(this._disk.used / 1e6).toFixed(0)} MB in, ${(this._disk.free / 1e9).toFixed(1).replace(".", ",")} GB is vrij. Samen maximaal 3 GB, en er blijft altijd 5 GB vrij. Na stoppen of vervallen worden de foto's gewist.</div>` : ""}
+      ${this._disk ? `<div class="sub" id="ddisk">Schijf: dossiers nemen ${(this._disk.used / 1e6).toFixed(0)} MB in, ${(this._disk.free / 1e9).toFixed(1).replace(".", ",")} GB is vrij. Samen maximaal 12 GB, en er blijft altijd 10 GB vrij. Na stoppen of vervallen worden de beelden gewist.</div>` : ""}
       <details id="dreg"><summary>Logboek van alle raadplegingen</summary><div class="rlist"></div></details>`;
     this._bindReg(body);
     body.querySelector("#dlijst").addEventListener("click", () => { this._dosList = true; this._drawDos(); });
@@ -583,8 +584,8 @@ class BtechnicsVigiCard extends HTMLElement {
     const same = (m) => new Set(ms.filter((x) => x.channel === m.channel && Math.abs(x.ts - m.ts) <= 30).map((x) => x.viewer)).size;
     const extra = this._contacts.filter((c) => !s.viewers.some((v) => v.name === c.name));
     body.innerHTML = `<div class="dhead"><button class="nav" id="dback">‹ Alle dossiers</button><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span></div>
-      <h3>${esc(s.title)}</h3><div class="sub">${esc(this._dosWin(s))}</div><div class="sub">Reden: ${esc(s.reason)}</div>
-      <div class="sub">${s.open ? `Geldig tot ${this._when(s.expires)}, ${p.photos} foto's${p.total ? `, ${p.done} van ${p.total} delen klaar` : ""}` : `Gesloten op ${this._when(s.closed || s.expires)}, de foto's zijn gewist`}</div>
+      <div class="dhead"><h3>${esc(s.title)}</h3>${s.open ? `<button class="prim" id="dzien">Bekijken zoals een kijker</button>` : ""}</div><div class="sub">${esc(this._dosWin(s))}</div><div class="sub">Reden: ${esc(s.reason)}</div>
+      <div class="sub">${s.open ? `Geldig tot ${this._when(s.expires)}, ${p.total ? `${mins(p.done)} van ${mins(p.total)} beeld binnen` : "beelden zoeken"}${p.state === "bezig" && p.total ? `, volledig over ongeveer ${mins((p.total - p.done) / 3)}. Kijken kan al` : ""}` : `Gesloten op ${this._when(s.closed || s.expires)}, de beelden zijn gewist`}</div>
       ${s.open && p.error ? `<div class="err">${esc(p.error)} ${p.state !== "bezig" ? `<button class="nav" id="dagain">Opnieuw proberen</button>` : ""}</div>` : ""}
       ${s.unsure ? `<div class="err">Let op: het zomer- of winteruur wisselde sinds deze opname. Het uur bij de beelden kan een uur verschillen, reken er niet blind op.</div>` : ""}
       <h4>Aangeduide momenten</h4>
@@ -618,6 +619,14 @@ class BtechnicsVigiCard extends HTMLElement {
     };
     $("#dback").addEventListener("click", () => { this._dosId = null; this._keepDos(); this._loadDos(); });
     this._bindReg(body, s.id);
+    if ($("#dzien")) $("#dzien").addEventListener("click", async () => {
+      const w = window.open("", "_blank");       // in de klik zelf, anders houdt de browser het venster tegen
+      try {
+        const r = await this._hass.callWS({ type: "btechnics_vigi/share/action", share_id: s.id, action: "preview" });
+        const url = `${location.origin}/api/btechnics_vigi/kijk#${r.keys[0].token}`;
+        if (w) { w.opener = null; w.location.replace(url); } else location.assign(url);
+      } catch (e) { if (w) w.close(); const er = this.shadowRoot.getElementById("doerr"); if (er) er.textContent = e.message || e.code; }
+    });
     if ($("#dagain")) $("#dagain").addEventListener("click", () => act("restart"));
     if ($("#dadd")) $("#dadd").addEventListener("submit", (e) => { e.preventDefault(); const t = e.target, c = t.contact && t.contact.value; act("add", c ? { contact: c } : { name: t.name.value }); });
     if ($("#dwa")) {
@@ -1414,9 +1423,10 @@ ${admin ? `<h4>Opnames terugkijken</h4>
 <h4>Dossiers</h4>
 <ul><li>Laat barverantwoordelijken een tijdsvenster bekijken zonder account. Je kiest camera's, venster en kijkers; iedereen krijgt een eigen link en code.</li>
 <li>In de Kijkerslijst bewaar je namen en gsm-nummers. Vink ze aan bij een dossier en verstuur de links via WhatsApp. De code vragen ze zelf op bij het openen.</li>
-<li>Ze zien foto's om de 2 seconden met hun naam erin (bij grote dossiers om de 6), kunnen 20 seconden rond een moment vloeiend bekijken, en duiden het moment aan. Downloaden kan niet; een schermopname valt niet te beletten.</li>
+<li>Ze zien doorlopende video met hun naam erover en duiden het moment aan. Kijken kan meteen nadat je het dossier maakt, overal in het venster. Versneld kijken kan zodra dat stuk binnen is. Er is geen downloadknop; een schermopname valt niet te beletten.</li>
+<li>Met Bekijken zoals een kijker open je dezelfde pagina zelf, zonder link of code.</li>
 <li>Video bekijken bij een aanduiding brengt je naar de opname zelf. Daar bewaar je het fragment met Download.</li>
-<li>Bij stoppen of vervallen worden de foto's gewist. Het verslag blijft 90 dagen.</li></ul>
+<li>Bij stoppen of vervallen worden de beelden gewist. Het verslag blijft 90 dagen.</li></ul>
 <h4>Privacy</h4>
 <ul><li>Opnames zijn enkel zichtbaar voor de rollen Superadmin en Admin. Beelden zijn persoonsgegevens: bekijk en deel ze enkel met een geldige reden (camerawet).</li></ul>` : `<p>Opnames terugkijken kan enkel voor beheerders.</p>`}`;
 

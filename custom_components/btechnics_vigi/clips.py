@@ -71,7 +71,7 @@ class _Slots:
         self._waiters.append(item)
         self._wake()
         if not fut.done() and clip.prio < 2 and self.on_pressure:
-            self.on_pressure()
+            self.on_pressure(clip.prio)
         try:
             await fut
         except asyncio.CancelledError:

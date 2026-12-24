@@ -216,7 +216,7 @@ class KijkPageView(HomeAssistantView):
     async def get(self, request):
         html = await request.app["hass"].async_add_executor_job(_KIJK_HTML.read_text, "utf-8")
         nonce = secrets.token_urlsafe(16)
-        csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src blob: data:; "
+        csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src blob: data:; media-src blob:; "
                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         return web.Response(text=html.replace("__NONCE__", nonce), content_type="text/html",
                             headers={**_NO_STORE, "Content-Security-Policy": csp})
@@ -249,8 +249,9 @@ class KijkApiView(HomeAssistantView):
             return _deny("Ongeldige aanvraag.")
         cookie = f"kijk_{v['id']}"
         try:
-            if action == "open":
-                secret = await m.unlock(s, v, str(data.get("code", "")))
+            secret = await m.enter_preview(v) if action == "info" else None
+            if action == "open" or secret:
+                secret = secret or await m.unlock(s, v, str(data.get("code", "")))
                 r = web.json_response(m.viewer_view(s, v), headers=_NO_STORE)
                 https = request.secure or request.headers.get("X-Forwarded-Proto") == "https"
                 r.set_cookie(cookie, secret, max_age=max(60, int(s["expires"] - time.time())), httponly=True, secure=https,
@@ -271,15 +272,14 @@ class KijkApiView(HomeAssistantView):
                 if img is None:
                     return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
                 return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)
-            elif action == "fragment":
-                return web.json_response(await m.fragment(s, v, int(data["channel"]), int(data["ts"])), headers=_NO_STORE)
+            elif action == "beeld":
+                r = await m.beeld(s, v, int(data["channel"]), int(data["ms"]), int(data.get("n", 1)))
+                if "data" not in r:
+                    return web.json_response(r, headers=_NO_STORE)
+                kop = ",".join(f"{a}:{d}:{n}" for (a, d), n in zip(r["stukken"], r["lengtes"], strict=True))
+                return web.Response(body=r["data"], content_type="application/octet-stream", headers={**_NO_STORE, "X-Stukken": kop})
             elif action == "strookfoto":
                 img = await m.strook(s, v, int(data["channel"]), [int(x) for x in list(data["ts"])[:60]])
-                if img is None:
-                    return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
-                return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)
-            elif action == "fragfoto":
-                img = await m.fragment_photo(s, v, str(data["id"]), int(data["ms"]))
                 if img is None:
                     return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
                 return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)

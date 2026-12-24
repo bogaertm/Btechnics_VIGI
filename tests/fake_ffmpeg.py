@@ -35,25 +35,28 @@ if "-frames:v" in args:   # losse foto voor het overzicht van een dossier
     from PIL import Image
     Image.new("RGB", (640, 360), (90, 60, 80)).save(out, "JPEG")
     sys.exit(0)
-if "image2" in args:   # foto's voor een dossier: om de 6 s een echte jpg
+if "segment" in args:   # deel van een dossier: stukjes video van 2 s met hun naam op stdout, en een foto per stukje
     from PIL import Image
-    traag = os.environ.get("FAKE_SLOW")
-    if traag:
-        time.sleep(float(traag))
+    time.sleep(float(os.environ.get("FAKE_SLOW") or 0))
+    tempo = float(os.environ.get("FAKE_TEMPO") or 0)
     dur = int(args[args.index("-t") + 1])
     kort = os.environ.get("FAKE_CUT_FILE")
     if kort and os.path.exists(kort):   # stroom breekt halverwege af, ffmpeg eindigt zonder foutcode; "altijd" = blijft zo
-        dur //= 2
         if open(kort).read() != "altijd":
             os.remove(kort)
-    vf = args[args.index("-vf") + 1]
-    if "fps=5" in vf:   # vloeiend fragment
-        for t in range(0, dur * 1000, 200):
-            Image.new("RGB", (640, 360), (t // 100, 60, 80)).save(out.replace("%d", str(t)), "JPEG")
-        sys.exit(0)
-    for t in range(0, dur, 2 if ",1.8)" in vf else 6):
-        Image.new("RGB", (640, 360), (40, 60, 80)).save(out.replace("%d", str(t * 1000 + 40)), "JPEG")
-    sys.stderr.write("frame= 1 time=00:00:01.00\n")
+            dur //= 2
+        else:
+            dur = 60 if dur > 60 else 0
+    stuk = args[args.index("csv") + 1]
+    kop = args[args.index("-i") + 1].encode()   # de tests zien zo van waar het stukje komt
+    for i, t in enumerate(range(0, dur, 2)):
+        time.sleep(tempo)
+        naam = stuk.replace("%06d", f"{i:06d}")
+        with open(naam, "wb") as f:
+            f.write(b"ftyp hev1 " + kop + b" %d" % t)
+        Image.new("RGB", (640, 360), (40, 60, 80)).save(out.replace("%d", str(t * 1000)), "JPEG")
+        # de tijden van ffmpeg beginnen niet op nul
+        print(f"{os.path.basename(naam)},{t + 1.4:.6f},{min(t + 2, dur) + 1.4:.6f}", flush=True)
     sys.exit(0)
 dur = float(args[args.index("-t") + 1])
 sys.stderr.write("Stream #0:0: Video: hevc (Main), yuv420p, 3288x1850\n")
