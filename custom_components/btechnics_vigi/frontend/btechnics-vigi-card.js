@@ -189,8 +189,10 @@ class BtechnicsVigiCard extends HTMLElement {
     this._dosT = setInterval(() => {
       if (this._tab !== "dos" || this._dosNew || document.hidden || !this._admin) return;
       const b = this.shadowRoot.getElementById("body"), a = this.shadowRoot.activeElement;
-      if (b.querySelector("details[open]") || (a && b.contains(a) && a.tagName !== "BODY")) return;
-      this._loadDos();
+      // op een gsm verliest een veld de focus als het toetsenbord sluit: wat er getypt is, mag niet verdwijnen
+      if (this._dosList || b.querySelector("details[open]") || (a && b.contains(a) && a.tagName !== "BODY")) return;
+      if ([...b.querySelectorAll("input, textarea, select")].some((x) => x.name !== "intro" && (x.tagName === "SELECT" ? x.selectedIndex > 0 : x.value !== x.defaultValue))) return;
+      this._loadDos(true);
     }, 10000);
     this._tickT = setInterval(() => this._tick(), 500);
   }
@@ -475,12 +477,16 @@ class BtechnicsVigiCard extends HTMLElement {
     await this._loadDos();
   }
 
-  async _loadDos() {
+  async _loadDos(stil) {
+    let zelfde = false;
     try {
       const r = await this._hass.callWS({ type: "btechnics_vigi/share/list" });
+      const beeld = JSON.stringify([r.shares, r.wa, r.contacts]);
+      zelfde = stil && !this._dosErr && beeld === this._dosBeeld;      // niets nieuws: het scherm met rust laten
+      this._dosBeeld = beeld;
       this._dos = r.shares; this._dosBase = r.base; this._wa = r.wa; this._disk = r.disk; this._intro = this._intro || r.intro; this._contacts = r.contacts || []; this._dosErr = null;
     } catch (e) { this._dosErr = e.message || e.code; }
-    if (this._tab === "dos" && !this.shadowRoot.querySelector(".zekerv")) this._drawDos();     // een open vraag nooit wegvegen
+    if (this._tab === "dos" && !zelfde && !this.shadowRoot.querySelector(".zekerv")) this._drawDos();     // een open vraag nooit wegvegen
     this._loadKoppel();
   }
 
@@ -703,7 +709,11 @@ class BtechnicsVigiCard extends HTMLElement {
       <div class="err" id="doerr" role="alert"></div>
       <div class="drow dend">${s.open ? `<button class="nav weg" data-s="close">${ic("blokkeren")}Dossier stoppen</button>` : `<button class="nav weg" data-s="delete">${ic("prullenbak")}Verslag verwijderen</button>`}</div>`;
     const $ = (q) => body.querySelector(q);
+    // een fout blijft staan tot de volgende actie, ook als de pagina intussen vernieuwt
+    const mis = (t) => { this._dosMis = t ? { id: s.id, t } : null; const er = this.shadowRoot.getElementById("doerr"); if (er) er.textContent = t || ""; };
+    if (this._dosMis && this._dosMis.id === s.id) mis(this._dosMis.t); else this._dosMis = null;
     const act = async (action, extra) => {
+      mis("");
       try {
         const r = await this._hass.callWS({ type: "btechnics_vigi/share/action", share_id: s.id, action, ...extra });
         this._zekerWeg();
@@ -712,7 +722,7 @@ class BtechnicsVigiCard extends HTMLElement {
         await this._loadDos();
       } catch (e) {
         if (this.shadowRoot.querySelector(".zekerv")) throw e;       // de fout hoort bij de open vraag
-        const er = this.shadowRoot.getElementById("doerr"); if (er) er.textContent = e.message || e.code;
+        mis(e.message || e.code);
       }
     };
     $("#dback").addEventListener("click", () => { this._dosId = null; this._keepDos(); this._loadDos(); });
@@ -723,7 +733,7 @@ class BtechnicsVigiCard extends HTMLElement {
         const r = await this._hass.callWS({ type: "btechnics_vigi/share/action", share_id: s.id, action: "preview" });
         const url = `${location.origin}/api/btechnics_vigi/kijk#${r.keys[0].token}`;
         if (w) { w.opener = null; w.location.replace(url); } else location.assign(url);
-      } catch (e) { if (w) w.close(); const er = this.shadowRoot.getElementById("doerr"); if (er) er.textContent = e.message || e.code; }
+      } catch (e) { if (w) w.close(); mis(e.message || e.code); }
     });
     if ($("#dagain")) $("#dagain").addEventListener("click", () => act("restart"));
     if ($("#dadd")) $("#dadd").addEventListener("submit", (e) => { e.preventDefault(); const t = e.target, c = t.contact && t.contact.value; act("add", c ? { contact: c } : { name: t.name.value }); });
@@ -731,17 +741,16 @@ class BtechnicsVigiCard extends HTMLElement {
       $("#dwa").intro.addEventListener("input", (e) => { this._intro = e.target.value; });
       $("#dwa").addEventListener("submit", async (e) => {
         e.preventDefault();
-        const b = e.target.querySelector(".prim"), mis = [];
+        const b = e.target.querySelector(".prim"), fout = [];
         b.disabled = true;
         for (const [i, v] of wacht.entries()) {
           b.textContent = `Versturen, ${i + 1} van ${wacht.length}…`;
-          try { await this._hass.callWS({ type: "btechnics_vigi/share/action", share_id: s.id, action: "send", viewer: v.id, intro: this._intro }); } catch (x) { mis.push(x.message || x.code); }
+          try { await this._hass.callWS({ type: "btechnics_vigi/share/action", share_id: s.id, action: "send", viewer: v.id, intro: this._intro }); } catch (x) { fout.push(x.message || x.code); }
           delete this._dosKeys[v.id];        // de gekopieerde link is vervangen door de verstuurde
         }
         this._keepDos();
+        this._dosMis = fout.length ? { id: s.id, t: fout.join(" ") } : null;
         await this._loadDos();
-        const er = this.shadowRoot.getElementById("doerr");
-        if (er) er.textContent = mis.join(" ");
       });
     }
     // wat niet ongedaan gemaakt kan worden, vraagt een bevestiging die blijft staan tot je kiest
@@ -770,11 +779,17 @@ class BtechnicsVigiCard extends HTMLElement {
     });
   }
 
+  // een keer ophalen per aanduiding: elke vraag telt in het register als een bekeken foto
   async _momImg(el, s, m) {
     try {
-      const r = await this._hass.fetchWithAuth(`/api/btechnics_vigi/dossier/${s.id}/${m.channel}/${m.ts}`);
-      if (!r.ok) return;
-      const img = el.querySelector("img"), url = URL.createObjectURL(await r.blob());
+      const k = `${s.id}/${m.channel}/${m.ts}`, fotos = this._momFotos = this._momFotos || new Map();
+      if (!fotos.has(k)) {
+        const r = await this._hass.fetchWithAuth(`/api/btechnics_vigi/dossier/${k}`);
+        if (!r.ok) return;
+        fotos.set(k, await r.blob());
+        if (fotos.size > 60) fotos.delete(fotos.keys().next().value);
+      }
+      const img = el.querySelector("img"), url = URL.createObjectURL(fotos.get(k));
       img.onload = () => URL.revokeObjectURL(url);
       img.src = url; img.hidden = false;
     } catch (e) { /* zonder foto */ }

@@ -28,6 +28,10 @@ class MessageError(Exception):
     """Fout met een boodschap voor de gebruiker, zonder nummer of inhoud van het bericht."""
 
 
+class MessageTimeout(MessageError):
+    """Geen antwoord op tijd: het bericht kan wel aangekomen zijn."""
+
+
 def phone_number(txt: str) -> str:
     """Gsm-nummer met landcode en enkel cijfers, zoals de gateway het vraagt. 0492 12 34 56 wordt 32492123456."""
     raw = str(txt or "").strip()
@@ -96,7 +100,7 @@ class Messenger:
             async with asyncio.timeout(SEND_TIMEOUT_S):
                 await self.hass.services.async_call(*SERVICE, {"target": phone, "message": text}, blocking=True)
         except TimeoutError:
-            raise MessageError("WhatsApp antwoordt niet. Kijk na of het bericht aankwam voor je opnieuw verstuurt.") from None
+            raise MessageTimeout("WhatsApp antwoordt niet. Kijk na of het bericht aankwam voor je opnieuw verstuurt.") from None
         except Exception as e:  # noqa: BLE001  de gateway bepaalt zelf welke fouten er komen
             # het nummer, de link en de code horen niet in het logboek
             _LOGGER.warning("WhatsApp versturen mislukt (%s)", type(e).__name__)

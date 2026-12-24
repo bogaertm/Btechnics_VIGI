@@ -204,6 +204,9 @@ _NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-R
              "X-Content-Type-Options": "nosniff"}
 
 
+_WEG = "Deze link werkt niet meer. Vraag een nieuwe aan je verantwoordelijke."
+
+
 def _deny(msg: str, **extra) -> web.Response:
     return web.json_response({"error": msg, **extra}, status=HTTPStatus.FORBIDDEN, headers=_NO_STORE)
 
@@ -235,15 +238,16 @@ class KijkApiView(HomeAssistantView):
         wacht = web.json_response({"error": "Even geduld."}, status=HTTPStatus.SERVICE_UNAVAILABLE, headers=_NO_STORE)
         if not managers:
             return wacht
-        if any(m.throttled(request.remote) for m in managers):
-            return _deny("Even geduld en probeer straks opnieuw.")
         m, hit = next(((m, h) for m in managers if (h := m.find(token))), (managers[0], None))
         if not hit and not all(x._loaded for x in managers):  # noqa: SLF001
             # Home Assistant start nog: de link is niet fout, de pagina probeert het zelf opnieuw
             return wacht
         if not hit:
+            # enkel onbekende links afremmen: iedereen in het cafe zit achter hetzelfde adres
+            if any(x.throttled(request.remote) for x in managers):
+                return _deny("Even geduld en probeer straks opnieuw.")
             m.bad_token(request.remote)
-            return _deny("Deze link werkt niet meer. Vraag een nieuwe aan je verantwoordelijke.", gone=True)
+            return _deny(_WEG, gone=True)
         s, v = hit
         if (request.content_length or 0) > 4000:
             return _deny("Te veel gegevens.")
@@ -268,24 +272,31 @@ class KijkApiView(HomeAssistantView):
                 return web.json_response({"ok": True}, headers=_NO_STORE)
             if not m.session_ok(v, request.cookies.get(cookie)):
                 # wa: de kijker kan zijn code zelf opvragen, hij gaat naar het nummer uit de lijst
-                return _deny("Geef je code in.", code=True, wa=bool(v.get("phone") and v.get("sent") and m.messenger.ready))
+                return _deny("Geef je code in.", code=True, wa=bool(v.get("phone") and v.get("sent") and m.messenger.ready),
+                             gevraagd=(v.get("code_until") or 0) > time.time())
             if action == "accept":
                 m.accept(v)
             elif not v.get("accepted") and action != "info":
                 return _deny("Bevestig eerst de afspraken.")
             elif action == "foto":
                 img = await m.photo(s, int(data["channel"]), int(data["ts"]), v)
+                if not m.find(token):
+                    return _deny(_WEG, gone=True)
                 if img is None:
                     return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
                 return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)
             elif action == "beeld":
                 r = await m.beeld(s, v, int(data["channel"]), int(data["ms"]), int(data.get("n", 1)))
+                if not m.find(token):            # gestopt terwijl deze vraag op beeld wachtte
+                    return _deny(_WEG, gone=True)
                 if "data" not in r:
                     return web.json_response(r, headers=_NO_STORE)
                 kop = ",".join(f"{a}:{d}:{n}" for (a, d), n in zip(r["stukken"], r["lengtes"], strict=True))
                 return web.Response(body=r["data"], content_type="application/octet-stream", headers={**_NO_STORE, "X-Stukken": kop})
             elif action == "strookfoto":
                 img = await m.strook(s, v, int(data["channel"]), [int(x) for x in list(data["ts"])[:60]])
+                if not m.find(token):
+                    return _deny(_WEG, gone=True)
                 if img is None:
                     return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
                 return web.Response(body=img, content_type="image/jpeg", headers=_NO_STORE)

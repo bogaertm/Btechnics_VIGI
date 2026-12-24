@@ -218,6 +218,8 @@ async function post(actie, data, signal) {
 // code zelf opvragen (WhatsApp); zonder WhatsApp geeft de verantwoordelijke de code
 function codescherm(info) {
   const wa = !!(info && info.wa);
+  // de pagina kan herladen zijn terwijl je in WhatsApp de code las: het veld moet er dan nog staan
+  if (info && info.gevraagd && !gevraagd) { gevraagd = true; $("vraagstand").textContent = "Er is al een code verstuurd. Kijk in WhatsApp en geef hem hier in."; }
   $("vraagvak").hidden = !wa; $("codeuitleg").hidden = wa; $("f-code").hidden = wa && !gevraagd;
   toon("p-code");
 }

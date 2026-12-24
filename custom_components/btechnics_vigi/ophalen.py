@@ -128,6 +128,7 @@ class Ophalen:
         self.video[sid] = {ch: [] for ch in chs}
         self._dood[sid] = {ch: [] for ch in chs}
         self.parts[sid] = {}
+        self._meld(sid)
         self._delen[sid], self._plek[sid], self._spoed[sid], self._bij[sid] = [], {}, set(), asyncio.Event()
         self._tasks[sid] = self.coord.entry.async_create_background_task(self.hass, self._prepare(s), f"{DOMAIN} dossier {sid}")
 
@@ -144,6 +145,7 @@ class Ophalen:
         await asyncio.gather(*taken, return_exceptions=True)
 
     def _vergeet(self, sid: str) -> None:
+        self._meld(sid)                      # wie nog op beeld wacht, hoort het meteen
         for d in (self.frames, self.video, self.parts, self.prep, self._dood, self._delen, self._plek, self._bij):
             d.pop(sid, None)
 
@@ -559,6 +561,8 @@ class Ophalen:
     @callback
     def _begin_spoed(self, s: dict, wie: str, ch: int, ms: int) -> None:
         sid = s["id"]
+        if sid not in self._spoed:           # het dossier stopt of begint net opnieuw
+            return
         for d in self._delen[sid]:
             if d.ch == ch and not d.weg and d.a * 1000 <= ms < d.b * 1000 and (ms - d.pos < NEAR_S * 1000):
                 return                                                  # komt er zo aan

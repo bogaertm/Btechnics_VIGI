@@ -34,7 +34,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import VigiError
 from .const import DOMAIN, MAX_AGE_S, TOO_OLD
-from .messages import MessageError, Messenger
+from .messages import MessageError, MessageTimeout, Messenger
 from .ophalen import MAX_BYTES, MIN_FREE, Ophalen, samen
 
 _LOGGER = logging.getLogger(__name__)
@@ -241,14 +241,14 @@ class ShareManager(Ophalen):
             elif s["state"] != "open" and now - s.get("closed", now) > KEEP_CLOSED_S:
                 self.shares.pop(s["id"], None)
                 self._save()
-        # resten van dossiers die niet meer bestaan
-        keep = {s["id"] for s in self.open_shares()}
-        await self.hass.async_add_executor_job(self._sweep, keep)
+        await self.hass.async_add_executor_job(self._sweep)
 
-    def _sweep(self, keep: set[str]) -> None:
+    def _sweep(self) -> None:
+        """Resten van dossiers die niet meer bestaan. Kijkt per map: een dossier kan net nu gemaakt worden."""
         if self.folder.exists():
             for d in self.folder.iterdir():
-                if d.name not in keep:
+                s = self.shares.get(d.name)
+                if not s or not self.is_open(s):
                     shutil.rmtree(d, True)
 
     # ---------- beheer ----------
@@ -304,7 +304,7 @@ class ShareManager(Ophalen):
             share["koppel"], share["koppel_klaar"] = koppel, False
         self.shares[sid] = share
         await self._store.async_save(self._data())
-        self._audit(f"dossier \"{title}\" gemaakt door {share['created_by']} voor {', '.join(names)}")
+        self._audit(f"dossier {sid} gemaakt")
         self.note(share["created_by"], "dossier gemaakt" + (" op aanvraag uit de planning" if koppel else ""), share)
         self._start_prep(share)
         if koppel:
@@ -358,7 +358,7 @@ class ShareManager(Ophalen):
             raise ShareError("Dit dossier is gesloten.")
         if not name or any(v["name"] == name and not v.get("preview") for v in s["viewers"]):
             raise ShareError("Vul een naam in die nog niet in de lijst staat.")
-        if len(s["viewers"]) >= MAX_VIEWERS:
+        if sum(not v.get("preview") for v in s["viewers"]) >= MAX_VIEWERS:
             raise ShareError(f"Maximaal {MAX_VIEWERS} kijkers per dossier.")
         v, key = await self._new_viewer(name, c["phone"])
         s["viewers"].append(v)
@@ -420,6 +420,10 @@ class ShareManager(Ophalen):
         link = f"{base.rstrip('/')}/api/btechnics_vigi/kijk#{key['token']}"
         try:
             await self.messenger.async_send(v["phone"], self.message(s, v["name"], intro, link))
+        except MessageTimeout as e:
+            v["sent"] = int(time.time())       # kwam het toch aan, dan moet de kijker zijn code kunnen vragen
+            self._log(v, "link verstuurd via WhatsApp, zonder bevestiging")
+            raise ShareError(f"{v['name']}: {e}") from e
         except MessageError as e:
             self._log(v, "link versturen via WhatsApp mislukt")
             raise ShareError(f"{v['name']}: {e} Lukt het niet, maak dan een nieuwe link en stuur die zelf door.") from e
@@ -434,6 +438,8 @@ class ShareManager(Ophalen):
             raise ShareError("Vraag de code aan je verantwoordelijke.")
         if v["session"]:
             raise ShareError("Deze link is al in gebruik op een ander toestel. Vraag een nieuwe link.")
+        if v["locked"] > now:              # een code van 10 minuten heeft geen zin als wachten langer duurt
+            raise ShareError(self._wachttijd(v))
         codes = v.setdefault("codes", [])
         if codes and now - codes[-1] < CODE_WAIT_S:
             raise ShareError(f"Er is net een code verstuurd. Een nieuwe vragen kan over {int(CODE_WAIT_S - now + codes[-1]) + 1} seconden.")
@@ -479,7 +485,7 @@ class ShareManager(Ophalen):
             s["state"], s["closed"] = state, int(time.time())
             for v in s["viewers"]:
                 v["session"] = v["phone"] = None       # het nummer is niet meer nodig
-            self._audit(f"dossier \"{s['title']}\" {state}, foto's gewist")
+            self._audit(f"dossier {sid} {state}, beelden gewist")
             self.note(who, f"dossier {state}, foto's gewist", s)
             if s.get("koppel") and not s.get("koppel_klaar", True):
                 # nooit beelden gehad en dus niets gemeld: de aanvraag komt terug, voor andere uren of camera's
@@ -543,6 +549,7 @@ class ShareManager(Ophalen):
 
     @callback
     def _audit(self, msg: str) -> None:
+        """Logboek van HA, dat elke gebruiker kan lezen: enkel het nummer. Titel en namen staan in het register."""
         _LOGGER.info("Btechnics VIGI: %s", msg)
         try:
             from homeassistant.components.logbook import async_log_entry  # noqa: PLC0415
@@ -575,13 +582,18 @@ class ShareManager(Ophalen):
         self._bad.setdefault(ip or "", []).append(time.time())
         self._bad[ip or ""] = self._bad[ip or ""][-40:]
 
+    @staticmethod
+    def _wachttijd(v: dict) -> str:
+        n = int(max(0, v["locked"] - time.time()) // 60) + 1
+        return f"Te veel foute codes. Probeer opnieuw over {n} {'minuut' if n == 1 else 'minuten'}."
+
     async def unlock(self, s: dict, v: dict, code: str) -> str:
         """Code nakijken. Geeft het geheim voor de cookie; de link hangt dan vast aan dit toestel."""
         now = time.time()
         if v["fails_total"] >= TRIES_TOTAL:
             raise ShareError("Te veel foute codes. Vraag een nieuwe link.")
         if v["locked"] > now:
-            raise ShareError(f"Te veel foute codes. Probeer opnieuw over {int((v['locked'] - now) // 60) + 1} minuten.")
+            raise ShareError(self._wachttijd(v))
         # eerst tellen, dan rekenen: gelijktijdige pogingen komen anders samen voorbij de grens
         v["fails"] += 1
         v["fails_total"] += 1
@@ -591,6 +603,10 @@ class ShareManager(Ophalen):
         got = await self.hass.async_add_executor_job(_code_h, re.sub(r"\D", "", str(code))[:6], salt)
         if v["salt"] != salt or v["revoked"] or not secrets.compare_digest(got, v["code"]):
             self._log(v, "foute code")
+            if v["fails_total"] >= TRIES_TOTAL:
+                raise ShareError("Te veel foute codes. Vraag een nieuwe link.")
+            if v["locked"] > time.time():
+                raise ShareError(self._wachttijd(v))
             left = TRIES - v["fails"]
             if v.get("phone") and not v.get("codes") and v.get("sent"):
                 raise ShareError("Vraag eerst je code op.")
@@ -605,7 +621,7 @@ class ShareManager(Ophalen):
         v["session"] = _h(secret)
         v.setdefault("opened", int(now))
         self._log(v, "aangemeld")
-        self._audit(f"dossier \"{s['title']}\" geopend door {v['name']}")
+        self._audit(f"dossier {s['id']} geopend door een kijker")
         self.note(v["name"], "dossier geopend als kijker", s)
         await self._store.async_save(self._data())
         return secret
