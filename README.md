@@ -34,6 +34,16 @@ Logboek van raadplegingen
 
 Onderaan het tabblad Dossiers en in elk dossier staat wie wat deed: dossier gemaakt, geopend, foto's bekeken door een beheerder (met het aantal), links vernieuwd, gestopt of verwijderd, en elke opname die bekeken of gedownload werd. De regels blijven een jaar bewaard, ook als het dossier zelf al weg is. Enkel beheerders zien het logboek.
 
+Koppeling met een planning (v0.12.0)
+
+Een planning kan om een cameradossier vragen. De aanvraag staat dan bovenaan het tabblad Dossiers. De dag is ingevuld, de beheerder kiest de uren, de camera's en de kijkers. De camera's van de vorige keer worden bij dezelfde plek voorgesteld.
+
+Instellen: Instellingen, Apparaten en diensten, Btechnics VIGI, Configureren. Vul het https-adres van de planning in en hetzelfde geheim als daar (minstens 24 tekens). Home Assistant kijkt ze meteen na. Een leeg adres zet de koppeling uit.
+
+Home Assistant neemt altijd zelf contact op (`/api/koppeling/camera`, header `X-Koppel-Token`). Het haalt enkel een koppelnummer, de dag, de code van de plek en het deel van de shift op, en geeft enkel het dossiernummer, de stand (klaar of gesloten) en het tijdstip door. Is de planning niet bereikbaar, dan blijft de stand in een wachtrij tot ze aangekomen is, ook na een herstart.
+
+Vaste link naar een dossier: het adres van het dashboard met de kaart, met `?dossier=<nummer>` erachter. De link opent niets zonder aanmelding en zonder de rol Admin.
+
 Dossiers (v0.7.0)
 
 Een tijdsvenster laten bekijken door mensen zonder account, bijvoorbeeld om een feit op te helderen. In de kaart, tabblad Dossiers:

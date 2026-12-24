@@ -26,6 +26,7 @@ from .clips import ClipManager
 from .clock import VALID_S, ReplayClock
 from .const import CONF_CAMERA_ENTITIES, CONF_EVENTS, DOMAIN, SCAN_INTERVAL_S
 from .events import SIGNAL, EventHub
+from .koppeling import Koppeling
 from .replay import LiveManager, ReplayManager
 from .shares import ShareManager
 from .stroom import FastStreams
@@ -100,6 +101,7 @@ class VigiCoordinator(DataUpdateCoordinator[list[dict]]):
         self.snapshots = SnapshotCache(client)
         self.live = LiveManager(hass, client)
         self.events = EventHub(hass, self)
+        self.koppeling = Koppeling(hass, self)
         self.shares = ShareManager(hass, self, Path(hass.config.path(SHARES_DIR)) / entry.entry_id)
         self.clips._slots.on_pressure = self.shares.pressure  # noqa: SLF001
         self.events_enabled = entry.options.get(CONF_EVENTS, True)
@@ -186,12 +188,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coord.async_config_entry_first_refresh()
     await hass.async_add_executor_job(_drop_old_clips, Path(hass.config.path("btechnics_vigi_clips")))
     await coord.events.async_load()
+    await coord.koppeling.async_load()     # voor de dossiers: een vervallen dossier geeft meteen zijn stand door
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
     async def _shares(_hass=None):
         # pas als HA draait: het klaarzetten van foto's mag het opstarten van de Pi niet vertragen
         if hass.data.get(DOMAIN, {}).get(entry.entry_id) is coord:
             await coord.async_check_clock()
             await coord.shares.async_load()
+            coord.koppeling.start()
     async_at_started(hass, _shares)
     entry.async_on_unload(async_track_time_interval(hass, coord.async_check_clock, timedelta(seconds=VALID_S / 2)))
     async_register_ws(hass)
@@ -222,6 +226,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, getattr(coord0, "platforms", None) or _platforms(entry))
     if ok:
         coord: VigiCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
+        coord.koppeling.stop()
         await coord.replay.stop_all()
         await coord.fast.stop_all()
         await coord.live.stop_all()

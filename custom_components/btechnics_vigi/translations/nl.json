@@ -42,12 +42,21 @@
     "step": {
       "init": {
         "title": "Btechnics VIGI",
-        "description": "Meldingen: de recorder stuurt bewegingen en andere meldingen naar Home Assistant (sensoren per camera, markeringen op de tijdlijn en het event btechnics_vigi_event voor automatisaties). Camera-entiteiten maken de camera's ook beschikbaar in andere dashboards en automatiseringen. Opgelet: ook gewone gebruikers kunnen dan beelden opnemen via de diensten camera.record en camera.snapshot. Het dashboard Camera's heeft ze niet nodig.",
+        "description": "Meldingen: de recorder stuurt bewegingen en andere meldingen naar Home Assistant (sensoren per camera, markeringen op de tijdlijn en het event btechnics_vigi_event voor automatisaties). Camera-entiteiten maken de camera's ook beschikbaar in andere dashboards en automatiseringen. Opgelet: ook gewone gebruikers kunnen dan beelden opnemen via de diensten camera.record en camera.snapshot. Het dashboard Camera's heeft ze niet nodig. Koppeling met de planning: wie daar een cameradossier vraagt, ziet die aanvraag in het tabblad Dossiers. Een leeg adres zet de koppeling uit.",
         "data": {
           "camera_entities": "Camera-entiteiten aanmaken",
-          "events": "Meldingen van de recorder ontvangen (beweging, persoon, voertuig)"
+          "events": "Meldingen van de recorder ontvangen (beweging, persoon, voertuig)",
+          "koppel_url": "Adres van de planning (optioneel)",
+          "koppel_token": "Geheim van de koppeling (leeg: het bestaande blijft)"
         }
       }
+    },
+    "error": {
+      "koppel_adres": "Dit is geen geldig https-adres.",
+      "koppel_kort": "Vul het geheim in, minstens 24 tekens.",
+      "koppel_geheim": "De planning weigert dit geheim. Gebruik exact hetzelfde als in de planning.",
+      "koppel_uit": "De koppeling staat in de planning nog niet aan. Zet daar eerst het geheim.",
+      "koppel_bereik": "De planning is niet bereikbaar op dit adres."
     }
   }
 }

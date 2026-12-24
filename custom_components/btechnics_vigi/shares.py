@@ -253,9 +253,11 @@ class ShareManager(Ophalen):
 
     # ---------- beheer ----------
     async def create(self, user, *, title: str, reason: str, channels: list[int], start: int, end: int,
-                     hint: int | None, hours: int, viewers: list[str], contacts: list[str] = ()) -> tuple[dict, list[dict]]:
+                     hint: int | None, hours: int, viewers: list[str], contacts: list[str] = (), koppel: str | None = None) -> tuple[dict, list[dict]]:
         if not self._loaded:
             raise ShareError("Home Assistant start nog. Probeer over een minuut opnieuw.")
+        if koppel and koppel not in self.coord.koppeling.aanvragen:
+            raise ShareError("Deze aanvraag bestaat niet meer. Ga terug naar alle dossiers.")
         now = int(time.time())
         title, reason = _clean(title, 80), _clean(reason, 300)
         people = {c["name"]: c["phone"] for c in map(self._contact, contacts)}
@@ -296,11 +298,17 @@ class ShareManager(Ophalen):
             v, key = await self._new_viewer(n, people[n])
             share["viewers"].append(v)
             keys.append(key)
+        if koppel:           # pas hier, zonder wachten erna: twee beheerders tegelijk geven nooit twee dossiers
+            if any(s.get("koppel") == koppel for s in self.shares.values()):
+                raise ShareError("Voor deze aanvraag bestaat al een dossier.")
+            share["koppel"] = koppel
         self.shares[sid] = share
         await self._store.async_save(self._data())
         self._audit(f"dossier \"{title}\" gemaakt door {share['created_by']} voor {', '.join(names)}")
-        self.note(share["created_by"], "dossier gemaakt", share)
+        self.note(share["created_by"], "dossier gemaakt" + (" op aanvraag uit de planning" if koppel else ""), share)
         self._start_prep(share)
+        if koppel:
+            await self.coord.koppeling.gemaakt(share)
         return share, keys
 
     async def _check_room(self, seconds: int) -> None:
@@ -462,6 +470,8 @@ class ShareManager(Ophalen):
                 v["session"] = v["phone"] = None       # het nummer is niet meer nodig
             self._audit(f"dossier \"{s['title']}\" {state}, foto's gewist")
             self.note(who, f"dossier {state}, foto's gewist", s)
+            if s.get("koppel") and not s.get("koppel_weg"):
+                await self.coord.koppeling.stand(s, "gesloten")
         await self._stop_prep(sid)
         self._vergeet(sid)
         await self.hass.async_add_executor_job(shutil.rmtree, str(self.folder / sid), True)
@@ -480,7 +490,7 @@ class ShareManager(Ophalen):
     def admin_view(self, s: dict) -> dict:
         """Voor de kaart: alles behalve de hashes."""
         hide = ("token", "salt", "code", "session", "phone", "codes", "code_until")
-        return {**{k: v for k, v in s.items() if k != "viewers"}, "channels": self._channels(s), "open": self.is_open(s),
+        return {**{k: v for k, v in s.items() if k not in ("viewers", "koppel")}, "gekoppeld": bool(s.get("koppel")), "channels": self._channels(s), "open": self.is_open(s),
                 "viewers": [{**{k: x for k, x in v.items() if k not in hide}, "device": bool(v.get("session")), "wa": bool(v.get("phone"))}
                             for v in s["viewers"] if not v.get("preview")],
                 "prep": self.progress(s["id"])}

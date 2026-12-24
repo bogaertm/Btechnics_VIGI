@@ -37,7 +37,7 @@ def async_register_ws(hass: HomeAssistant) -> None:
     hass.data[_REG] = True
     for f in (ws_clock, ws_channels, ws_days, ws_search, ws_replay, ws_replay_stop, ws_live, ws_webrtc, ws_ice, ws_clip_start, ws_clip_status,
               ws_clip_cancel, ws_events, ws_events_status,
-              ws_names_set, ws_contacts, ws_share_list, ws_share_register, ws_share_create, ws_share_action, ws_probe, ws_replay_probe):
+              ws_names_set, ws_contacts, ws_share_list, ws_share_register, ws_share_create, ws_share_action, ws_koppel, ws_probe, ws_replay_probe):
         websocket_api.async_register_command(hass, f)
 
 
@@ -397,6 +397,18 @@ async def ws_share_list(hass, connection, msg):
                                        "wa": c.shares.messenger.ready, "intro": INTRO, "contacts": c.shares.messenger.contacts})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/koppeling", vol.Optional("entry_id"): str})
+@websocket_api.async_response
+async def ws_koppel(hass, connection, msg):
+    """Open aanvragen uit de planning. Apart van share/list: een trage planning mag de dossiers niet ophouden."""
+    c = _admin_coord(hass, connection, msg)
+    if not c:
+        return
+    k = c.koppeling
+    items = await k.lijst()
+    connection.send_result(msg["id"], {"aan": k.aan, "aanvragen": items, "fout": k.fout or (k.fout_stand if k.uit else None), "wacht": len(k.uit)})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/share/register", vol.Optional("entry_id"): str,
                                   vol.Optional("share_id"): str})
 @websocket_api.async_response
@@ -414,7 +426,8 @@ async def ws_share_register(hass, connection, msg):
                                   vol.Required("title"): str, vol.Required("reason"): str,
                                   vol.Required("channels"): [int], vol.Required("start"): int, vol.Required("end"): int,
                                   vol.Optional("hint"): vol.Any(int, None), vol.Optional("hours", default=72): int,
-                                  vol.Required("viewers"): [str], vol.Optional("contacts", default=[]): [str]})
+                                  vol.Required("viewers"): [str], vol.Optional("contacts", default=[]): [str],
+                                  vol.Optional("koppel"): vol.Any(vol.Match(r"^[0-9a-f]{32}$"), None)})
 @websocket_api.async_response
 async def ws_share_create(hass, connection, msg):
     c = _admin_coord(hass, connection, msg)
@@ -423,7 +436,7 @@ async def ws_share_create(hass, connection, msg):
     try:
         share, keys = await c.shares.create(connection.user, title=msg["title"], reason=msg["reason"], channels=msg["channels"],
                                             start=msg["start"], end=msg["end"], hint=msg.get("hint"), hours=msg["hours"],
-                                            viewers=msg["viewers"], contacts=msg["contacts"])
+                                            viewers=msg["viewers"], contacts=msg["contacts"], koppel=msg.get("koppel"))
     except ShareError as e:
         connection.send_error(msg["id"], "share_error", str(e))
         return

@@ -42,12 +42,21 @@
     "step": {
       "init": {
         "title": "Btechnics VIGI",
-        "description": "Camera-entiteiten maken de camera's ook beschikbaar in andere dashboards en automatiseringen. Opgelet: ook gewone gebruikers kunnen dan beelden opnemen via de diensten camera.record en camera.snapshot. Het dashboard Camera's heeft ze niet nodig.",
+        "description": "Camera-entiteiten maken de camera's ook beschikbaar in andere dashboards en automatiseringen. Opgelet: ook gewone gebruikers kunnen dan beelden opnemen via de diensten camera.record en camera.snapshot. Het dashboard Camera's heeft ze niet nodig. Planning link: requests for a camera file made there show up in the Dossiers tab. An empty address turns the link off.",
         "data": {
           "camera_entities": "Camera-entiteiten aanmaken",
-          "events": "Receive recorder events (motion, person, vehicle)"
+          "events": "Receive recorder events (motion, person, vehicle)",
+          "koppel_url": "Planning address (optional)",
+          "koppel_token": "Link secret (empty: keep the current one)"
         }
       }
+    },
+    "error": {
+      "koppel_adres": "This is not a valid https address.",
+      "koppel_kort": "Enter the secret, at least 24 characters.",
+      "koppel_geheim": "The planning refuses this secret. Use exactly the same one as in the planning.",
+      "koppel_uit": "The link is not enabled in the planning yet. Set the secret there first.",
+      "koppel_bereik": "The planning cannot be reached at this address."
     }
   }
 }

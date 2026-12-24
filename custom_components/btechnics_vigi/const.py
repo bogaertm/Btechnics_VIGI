@@ -12,3 +12,6 @@ MAX_AGE_S = 30 * 86400
 TOO_OLD = "Beelden ouder dan 30 dagen zijn niet beschikbaar (camerawet art. 6)."
 CONF_CAMERA_ENTITIES = "camera_entities"
 CONF_EVENTS = "events"
+# Koppeling met een planning die om een dossier kan vragen (koppeling.py)
+CONF_KOPPEL_URL = "koppel_url"
+CONF_KOPPEL_TOKEN = "koppel_token"

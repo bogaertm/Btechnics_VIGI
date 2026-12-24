@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.11.1";
+const VIGI_VERSION = "0.12.0";
 
 // eigen iconen uit de Btechnics stijlgids 2026 (app-iconen en bedieningsiconen): 24 bij 24, kleur van de tekst ernaast
 const ICOON = {
@@ -133,6 +133,13 @@ class BtechnicsVigiCard extends HTMLElement {
       try { k = JSON.parse(sessionStorage.getItem("btechnics_vigi_dos")) || {}; } catch (e) { /* geen opslag */ }
       this._dosKeys = k.keys || {};
       if (k.id && !this._tab) { this._tab = "dos"; this._dosId = k.id; }
+      // vaste link naar een dossier (?dossier=nummer), bijvoorbeeld uit de planning; daarna uit het adres, zodat herladen gewoon werkt
+      const u = new URL(location.href), nr = u.searchParams.get("dossier");
+      if (/^[A-Za-z0-9_-]{1,40}$/.test(nr || "")) {
+        this._tab = "dos"; this._dosId = this._dosLink = nr;
+        u.searchParams.delete("dossier");
+        history.replaceState(history.state, "", u);
+      }
     }
     this._tab = this._tab || "live";
     const today = todayStr(this._tz);
@@ -197,6 +204,7 @@ class BtechnicsVigiCard extends HTMLElement {
       <span class="topr"><button class="helpb ${this._help ? "on" : ""}" id="helpb" aria-label="Handleiding" title="Handleiding">${ic("handleiding")}<span>Handleiding</span></button><span class="ver">Btechnics VIGI ${VIGI_VERSION}</span></span></div>
       ${this._help ? `<div class="help">${HELP(this._admin)}</div>` : ""}
       ${this._err ? `<div class="err">${esc(this._err)}</div>` : ""}
+      ${this._dosLink && this._ready && !this._admin && !this._err ? `<div class="err">Dossiers openen kan enkel met de rol Admin. Vraag die rol aan je beheerder.</div>` : ""}
       <div id="body" class="b-${this._tab}">${this._ready ? "" : `<div class="empty">Laden…</div>`}</div></ha-card>`;
     r.getElementById("helpb").addEventListener("click", () => {
       this._help = !this._help;
@@ -473,7 +481,29 @@ class BtechnicsVigiCard extends HTMLElement {
       this._dos = r.shares; this._dosBase = r.base; this._wa = r.wa; this._disk = r.disk; this._intro = this._intro || r.intro; this._contacts = r.contacts || []; this._dosErr = null;
     } catch (e) { this._dosErr = e.message || e.code; }
     if (this._tab === "dos") this._drawDos();
+    this._loadKoppel();
   }
+
+  /* ---- aanvragen uit de planning: apart geladen, een trage planning houdt de dossiers niet op ---- */
+  async _loadKoppel() {
+    try { this._koppel = await this._hass.callWS({ type: "btechnics_vigi/koppeling" }); } catch (e) { return; }
+    const el = this.shadowRoot.getElementById("dkoppel");
+    if (el) this._drawKoppel(el);
+  }
+
+  _drawKoppel(el) {
+    const k = this._koppel;
+    if (!k || !k.aan) { el.innerHTML = ""; return; }
+    const html = (k.fout ? `<div class="st">${esc(k.fout)} ${k.wacht ? "Een stand van een dossier moet nog doorgegeven worden. " : ""}Home Assistant probeert het vanzelf opnieuw. Dossiers werken gewoon verder.</div>` : "")
+      + (k.aanvragen.length ? `<h3 class="kop3">Aangevraagd in de planning</h3>
+      <div class="dlist">${k.aanvragen.map((a) => `<button class="ditem" data-koppel="${esc(a.koppel)}"><b>${esc(dayLabel(a.dag.replace(/-/g, ""), true))}</b>
+        <span class="sub">${esc([a.plek && this._plek(a), a.moment].filter(Boolean).join(", ") || "Plek niet gekend")}</span><span class="akt">${ic("plus")}Dossier maken</span></button>`).join("")}</div>
+      <h3 class="kop3">Alle dossiers</h3>` : "");
+    if (el._html === html) return;      // niets wijzigen onder de vinger of de cursor
+    el._html = html; el.innerHTML = html;
+    el.querySelectorAll("[data-koppel]").forEach((b) => b.addEventListener("click", () => { this._dosNew = this._koppel.aanvragen.find((a) => a.koppel === b.dataset.koppel); if (this._dosNew) this._drawDos(); }));
+  }
+  _plek(a) { const t = a.plek.replace(/-/g, " "); return t[0].toUpperCase() + t.slice(1); }
 
   _drawDos() {
     const body = this.shadowRoot.getElementById("body");
@@ -483,18 +513,22 @@ class BtechnicsVigiCard extends HTMLElement {
     if (this._dosNew) return this._drawDosNew(body);
     if (this._dosList) return this._drawContacts(body);
     if (cur) return this._drawDosOne(body, cur);
-    body.innerHTML = `<div class="dhead"><div class="sub">Laat barverantwoordelijken een tijdsvenster bekijken via een persoonlijke link, zonder download.</div>
+    const weg = this._dosLink && this._dosLink === this._dosId;
+    if (weg) this._dosLink = null;
+    body.innerHTML = `${weg ? `<div class="err">Dossier ${esc(this._dosId)} bestaat niet meer. Een verslag blijft 90 dagen na het sluiten.</div>` : ""}<div class="dhead"><div class="sub">Laat barverantwoordelijken een tijdsvenster bekijken via een persoonlijke link, zonder download.</div>
       <div class="drow"><button class="nav" id="dlijst">${ic("gebruikers")}Kijkerslijst</button><button class="prim" id="dnew">${ic("plus")}Nieuw dossier</button></div></div>
+      <div id="dkoppel"></div>
       <div class="dlist">${(this._dos || []).map((s) => `<button class="ditem" data-id="${esc(s.id)}"><b>${esc(s.title)}</b>
         <span class="sub">${esc(this._dosWin(s))}</span><span class="dst ${this._dosSoort(s)}">${esc(this._dosState(s))}</span>
         <span class="sub">${s.viewers.length} ${s.viewers.length === 1 ? "kijker" : "kijkers"}, ${s.moments.length} ${s.moments.length === 1 ? "aanduiding" : "aanduidingen"}</span></button>`).join("")
         || `<div class="empty">Nog geen dossiers.</div>`}</div>
       ${this._disk ? `<div class="sub" id="ddisk">Schijf: dossiers nemen ${(this._disk.used / 1e6).toFixed(0)} MB in, ${(this._disk.free / 1e9).toFixed(1).replace(".", ",")} GB is vrij. Samen maximaal 12 GB, en er blijft altijd 10 GB vrij. Na stoppen of vervallen worden de beelden gewist.</div>` : ""}
       <details id="dreg"><summary>${ic("punt-omlaag")}Logboek van alle raadplegingen</summary><div class="rlist"></div></details>`;
+    this._drawKoppel(body.querySelector("#dkoppel"));
     this._bindReg(body);
     body.querySelector("#dlijst").addEventListener("click", () => { this._dosList = true; this._drawDos(); });
     body.querySelector("#dnew").addEventListener("click", () => { this._dosNew = true; this._drawDos(); });
-    body.querySelectorAll(".ditem").forEach((b) => b.addEventListener("click", () => { this._dosId = b.dataset.id; this._drawDos(); }));
+    body.querySelectorAll(".ditem[data-id]").forEach((b) => b.addEventListener("click", () => { this._dosId = b.dataset.id; this._drawDos(); }));
   }
 
   // register: laadt pas bij het openklappen
@@ -527,16 +561,18 @@ class BtechnicsVigiCard extends HTMLElement {
   _dosSoort(s) { return !s.open || s.prep.state === "bezig" ? "" : s.prep.state === "klaar" ? "gelukt" : "fout"; }
 
   _drawDosNew(body) {
-    const d = this._sel.day, iso = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+    const a = this._dosNew.koppel ? this._dosNew : null;     // aanvraag uit de planning: de dag ligt vast, de uren kies je zelf
+    const d = a ? a.dag.replace(/-/g, "") : this._sel.day, iso = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
     body.innerHTML = `<form class="dform" id="dform">
       <div class="dhead"><h3>Nieuw dossier</h3></div>
-      <label>Titel, zichtbaar voor de kijkers<input name="title" maxlength="80" required placeholder="Bijvoorbeeld: diefstal aan de toog"></label>
-      <label>Reden, enkel voor jou en voor het register<textarea name="reason" maxlength="300" minlength="5" required></textarea></label>
+      ${a ? `<div class="sub">Aangevraagd in de planning voor ${esc(dayLabel(d, true))}${a.plek ? `, ${esc(this._plek(a))}` : ""}${a.moment ? `, ${esc(a.moment)}` : ""}. Kies zelf de uren. ${a.channels.length ? "De camera's van de vorige keer zijn aangevinkt, kijk ze na." : a.plek ? "Kies de camera's, de volgende keer worden ze bij deze plek voorgesteld." : "Kies ook de camera's."}</div>` : ""}
+      <label>Titel, zichtbaar voor de kijkers<input name="title" maxlength="80" required placeholder="Bijvoorbeeld: diefstal aan de toog" value="${a ? `Opzoeking ${esc(+d.slice(6, 8))} ${esc(MAAND[+d.slice(4, 6) - 1])}` : ""}"></label>
+      <label>Reden, enkel voor jou en voor het register<textarea name="reason" maxlength="300" minlength="5" required>${a ? "Aanvraag uit de planning" : ""}</textarea></label>
       <div class="dcols"><label>Dag<input type="date" name="day" value="${iso}" min="${oldestStr(this._tz).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")}" max="${todayStr(this._tz).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")}" required></label>
-        <label>Van<input type="time" name="from" value="23:00" required></label><label>Tot<input type="time" name="to" value="03:00" required></label>
+        <label>Van<input type="time" name="from" value="${a ? "" : "23:00"}" required></label><label>Tot<input type="time" name="to" value="${a ? "" : "03:00"}" required></label>
         <label><span>Vermoedelijk uur <span class="op">(optioneel)</span></span><input type="time" name="hint"></label></div>
       <div class="sub" id="dwin"></div>
-      <fieldset><legend>Camera's</legend>${(this._channels || []).map((c) => `<label class="chk"><input type="checkbox" name="ch" value="${c.channel}"> ${esc(c.name)}</label>`).join("")}</fieldset>
+      <fieldset><legend>Camera's</legend>${(this._channels || []).map((c) => `<label class="chk"><input type="checkbox" name="ch" value="${c.channel}" ${a && a.channels.includes(c.channel) ? "checked" : ""}> ${esc(c.name)}</label>`).join("")}</fieldset>
       ${this._contacts.length ? `<fieldset><legend>Kijkers uit je lijst</legend>${this._contacts.map((c) => `<label class="chk"><input type="checkbox" name="ct" value="${esc(c.id)}"> ${esc(c.name)}</label>`).join("")}</fieldset>` : ""}
       <label>${this._contacts.length ? "Andere kijkers" : "Kijkers"}, één naam per lijn. Iedereen krijgt een eigen link en code.<textarea name="viewers" rows="${this._contacts.length ? 2 : 4}" ${this._contacts.length ? "" : "required"}></textarea></label>
       <label class="kort">Links blijven geldig<select name="hours"><option value="24">1 dag</option><option value="72" selected>3 dagen</option><option value="168">7 dagen</option></select></label>
@@ -572,7 +608,7 @@ class BtechnicsVigiCard extends HTMLElement {
       b.disabled = true; err.textContent = "";
       try {
         const r = await this._hass.callWS({ type: "btechnics_vigi/share/create", title: f.title.value, reason: f.reason.value, channels, ...w,
-          hours: +f.hours.value, viewers: f.viewers.value.split("\n"), contacts: [...f.querySelectorAll("[name=ct]:checked")].map((x) => x.value) });
+          hours: +f.hours.value, viewers: f.viewers.value.split("\n"), contacts: [...f.querySelectorAll("[name=ct]:checked")].map((x) => x.value), ...(a ? { koppel: a.koppel } : {}) });
         this._dosNew = false; this._dosId = r.share.id;
         this._gotKeys(r);
         await this._loadDos();
@@ -620,7 +656,7 @@ class BtechnicsVigiCard extends HTMLElement {
     const same = (m) => new Set(ms.filter((x) => x.channel === m.channel && Math.abs(x.ts - m.ts) <= 30).map((x) => x.viewer)).size;
     const extra = this._contacts.filter((c) => !s.viewers.some((v) => v.name === c.name));
     body.innerHTML = `<div class="dhead"><button class="nav" id="dback">${ic("punt-links")}Alle dossiers</button><span class="dst ${this._dosSoort(s)}">${esc(this._dosState(s))}</span></div>
-      <div class="dhead"><h2>${esc(s.title)}</h2>${s.open ? `<button class="prim" id="dzien">${ic("tonen")}Bekijken zoals een kijker</button>` : ""}</div><dl class="feiten"><dt>Venster</dt><dd>${esc(this._dosTijd(s))}</dd><dt>Camera's</dt><dd>${esc(s.channels.map((c) => c.name).join(", "))}</dd><dt>Reden</dt><dd>${esc(s.reason)}</dd>
+      <div class="dhead"><h2>${esc(s.title)}</h2>${s.open ? `<button class="prim" id="dzien">${ic("tonen")}Bekijken zoals een kijker</button>` : ""}</div><dl class="feiten"><dt>Nummer</dt><dd>${esc(s.id)}${s.gekoppeld ? (s.koppel_weg ? ", niet meer gekoppeld aan de planning" : ", gekoppeld aan de planning") : ""}</dd><dt>Venster</dt><dd>${esc(this._dosTijd(s))}</dd><dt>Camera's</dt><dd>${esc(s.channels.map((c) => c.name).join(", "))}</dd><dt>Reden</dt><dd>${esc(s.reason)}</dd>
         <dt>Links</dt><dd>${s.open ? `Geldig tot ${this._when(s.expires)}` : `Gesloten op ${this._when(s.closed || s.expires)}, de beelden zijn gewist`}</dd>
         ${s.open ? `<dt>Beelden</dt><dd>${p.total ? `${mins(p.done)} van ${mins(p.total)} binnen` : "Beelden zoeken"}${p.state === "bezig" && p.total ? `, volledig over ongeveer ${mins((p.total - p.done) / 3)}. Kijken kan al.` : ""}</dd>` : ""}</dl>
       ${s.open && p.error ? `<div class="err">${esc(p.error)} ${p.state !== "bezig" ? `<button class="nav" id="dagain">${ic("vernieuwen")}Opnieuw proberen</button>` : ""}</div>` : ""}
@@ -1460,6 +1496,7 @@ ${admin ? `<h4>Opnames terugkijken</h4>
 <li>Markeringen bestaan pas vanaf het moment dat de meldingen aanstaan en blijven 14 dagen bewaard.</li></ul>
 <h4>Dossiers</h4>
 <ul><li>Laat barverantwoordelijken een tijdsvenster bekijken zonder account. Je kiest camera's, venster en kijkers; iedereen krijgt een eigen link en code.</li>
+<li>Vroeg iemand in de planning een cameradossier, dan staat die aanvraag bovenaan. De dag is ingevuld, jij kiest de uren en de kijkers. De planning krijgt enkel het nummer en de stand, nooit beelden of namen.</li>
 <li>In de Kijkerslijst bewaar je namen en gsm-nummers. Vink ze aan bij een dossier en verstuur de links via WhatsApp. De code vragen ze zelf op bij het openen.</li>
 <li>Ze zien doorlopende video met hun naam erover en duiden het moment aan. Kijken kan meteen nadat je het dossier maakt, overal in het venster. Versneld kijken kan zodra dat stuk binnen is. Er is geen downloadknop; een schermopname valt niet te beletten.</li>
 <li>Met Bekijken zoals een kijker open je dezelfde pagina zelf, zonder link of code.</li>
@@ -1593,7 +1630,7 @@ h2 { margin:0; font-size:28px; line-height:1.12; font-weight:800; letter-spacing
 .feiten { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:8px 20px; margin:0 0 16px; padding:16px 20px; background:var(--vlak); border-radius:14px; } .feiten dt { font-weight:700; } .feiten dd { margin:0; overflow-wrap:anywhere; } .rlist { display:grid; gap:6px; overflow-wrap:anywhere; }
 .dlist, .vlist, .mlist { display:grid; gap:12px; } .mlist { grid-template-columns:repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
 .ditem { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; text-align:left; background:none; border:1px solid var(--lijn); border-radius:14px; padding:14px 16px; cursor:pointer; } .ditem b { font-size:17px; }
-.ditem .sub:first-of-type { grid-column:1; } .ditem .dst { grid-column:2; grid-row:1; align-self:start; justify-self:end; } .ditem .sub:last-of-type { text-align:right; }
+.ditem .sub:first-of-type { grid-column:1; } .ditem .dst { grid-column:2; grid-row:1; align-self:start; justify-self:end; } .ditem .sub:last-of-type { text-align:right; } .ditem .akt { grid-column:2; grid-row:1 / span 2; align-self:center; display:flex; align-items:center; gap:6px; font-weight:700; font-size:15px; }
 .dst { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M12 11.6v5' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='7.3' r='1.7'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); display:inline-flex; align-items:center; gap:6px; border-radius:999px; padding:4px 12px 4px 6px; font-size:14px; line-height:1.4; font-weight:700; white-space:nowrap; background:var(--info-zacht); color:var(--info); }
 .dst.gelukt { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M7.5 12.4l3.1 3.1 5.9-6.6' fill='none' stroke='%23000' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); background:var(--gelukt-zacht); color:var(--gelukt); } .dst.fout { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); background:var(--fout-zacht); color:var(--fout); }
 .dform { display:grid; gap:20px; max-width:680px; } .dform > .dhead { margin:0; } .dform label, .paneel label, .veld { display:grid; gap:6px; font-size:16px; line-height:1.4; font-weight:700; align-content:start; } label span.op { font-weight:400; color:var(--grijs); }
@@ -1620,7 +1657,7 @@ select { appearance:none; padding-right:44px; background-image:linear-gradient(4
   .chip { white-space:nowrap; }
   .feiten { grid-template-columns:minmax(0, 1fr); gap:0; padding:12px 16px; } .feiten dd { margin-bottom:8px; }
   .tab { padding:0 14px; } .ver, .helpb span { display:none; } .helpb { width:48px; padding:0; }
-  .ditem { grid-template-columns:minmax(0, 1fr); } .ditem .sub:last-of-type { text-align:left; } .ditem .dst { grid-column:1; grid-row:auto; justify-self:start; order:1; } .ticks.uur span:nth-child(even) { display:none; }
+  .ditem { grid-template-columns:minmax(0, 1fr); } .ditem .sub:last-of-type { text-align:left; } .ditem .dst { grid-column:1; grid-row:auto; justify-self:start; order:1; } .ditem .akt { grid-column:1; grid-row:auto; } .ticks.uur span:nth-child(even) { display:none; }
   .hours { grid-template-columns:repeat(8, minmax(0,1fr)); }
   .ctrl { justify-content:center; } .ctrl .grow { display:none; } .player { padding:12px; border-radius:14px; } .ctrl .sp { padding:0; min-width:44px; }
   .paneel { padding:16px; } .mom { grid-template-columns:minmax(0, 1fr); } .nrow { grid-template-columns:110px minmax(0, 1fr); gap:12px; }

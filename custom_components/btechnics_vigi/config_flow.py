@@ -14,9 +14,11 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .api import VigiAuthError, VigiClient, VigiError
-from .const import CONF_CAMERA_ENTITIES, CONF_EVENTS, DOMAIN
+from .const import CONF_CAMERA_ENTITIES, CONF_EVENTS, CONF_KOPPEL_TOKEN, CONF_KOPPEL_URL, DOMAIN
+from .koppeling import MIN_TOKEN, KoppelError, adres, vraag
 
 
 async def _test(hass, data: dict) -> tuple[dict[str, str], int]:
@@ -90,10 +92,35 @@ class VigiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class VigiOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
+        now, errors = {**self.config_entry.options, **(user_input or {})}, {}
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        return self.async_show_form(step_id="init", data_schema=vol.Schema({
-            vol.Required(CONF_EVENTS, default=self.config_entry.options.get(CONF_EVENTS, True)): bool,
-            vol.Required(CONF_CAMERA_ENTITIES,
-                         default=self.config_entry.options.get(CONF_CAMERA_ENTITIES, False)): bool,
+            data = {k: user_input[k] for k in (CONF_EVENTS, CONF_CAMERA_ENTITIES)}
+            url = user_input.get(CONF_KOPPEL_URL, "").strip()
+            token = user_input.get(CONF_KOPPEL_TOKEN, "").strip()
+            if url:                      # leeg adres: koppeling uit, het geheim gaat mee weg
+                errors = await self._koppel(data, url, token)
+            if not errors:
+                return self.async_create_entry(data=data)
+        geheim = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off"))
+        return self.async_show_form(step_id="init", errors=errors, data_schema=vol.Schema({
+            vol.Required(CONF_EVENTS, default=now.get(CONF_EVENTS, True)): bool,
+            vol.Required(CONF_CAMERA_ENTITIES, default=now.get(CONF_CAMERA_ENTITIES, False)): bool,
+            vol.Optional(CONF_KOPPEL_URL, description={"suggested_value": (user_input or now).get(CONF_KOPPEL_URL, "")}): str,
+            vol.Optional(CONF_KOPPEL_TOKEN): geheim,      # nooit voorinvullen: het geheim komt niet terug naar de browser
         }))
+
+    async def _koppel(self, data: dict, url: str, token: str) -> dict[str, str]:
+        """Adres en geheim nakijken bij de planning. Een storing daar houdt het bewaren van bestaande gegevens niet tegen."""
+        try:
+            data[CONF_KOPPEL_URL] = adres(url)
+            old = self.config_entry.options
+            if not token and old.get(CONF_KOPPEL_URL) == data[CONF_KOPPEL_URL]:    # nooit het geheim naar een nieuw adres
+                token = old.get(CONF_KOPPEL_TOKEN, "")
+            if len(token) < MIN_TOKEN or not token.isascii() or not token.isprintable():
+                return {CONF_KOPPEL_TOKEN: "koppel_kort"}
+            data[CONF_KOPPEL_TOKEN] = token
+            if (old.get(CONF_KOPPEL_URL), old.get(CONF_KOPPEL_TOKEN)) != (data[CONF_KOPPEL_URL], token):
+                await vraag(self.hass, data[CONF_KOPPEL_URL], token)
+        except KoppelError as e:
+            return {CONF_KOPPEL_TOKEN if e.code == "koppel_geheim" else CONF_KOPPEL_URL: e.code}
+        return {}
