@@ -301,7 +301,7 @@ class ShareManager(Ophalen):
         if koppel:           # pas hier, zonder wachten erna: twee beheerders tegelijk geven nooit twee dossiers
             if any(s.get("koppel") == koppel for s in self.shares.values()):
                 raise ShareError("Voor deze aanvraag bestaat al een dossier.")
-            share["koppel"] = koppel
+            share["koppel"], share["koppel_klaar"] = koppel, False
         self.shares[sid] = share
         await self._store.async_save(self._data())
         self._audit(f"dossier \"{title}\" gemaakt door {share['created_by']} voor {', '.join(names)}")
@@ -462,6 +462,17 @@ class ShareManager(Ophalen):
         self._log(v, "toegang gestopt")
         await self._store.async_save(self._data())
 
+    async def _klaargezet(self, s: dict) -> None:
+        """Pas nu zijn er beelden: de planning toont "Klaar om te bekijken" (melding 24/12/2026: dat kwam ook zonder beelden)."""
+        if not s.get("koppel") or s.get("koppel_klaar", True) or s["state"] != "open":     # zonder veld: voor 0.12.2 gemaakt en al gemeld
+            return
+        s["koppel_klaar"] = True
+        try:
+            await self.coord.koppeling.stand(s, "klaar")
+            await self._store.async_save(self._data())
+        except Exception:  # noqa: BLE001  de planning mag een dossier met beelden nooit op Probleem zetten
+            _LOGGER.exception("Stand van dossier %s klaarzetten voor de planning lukt niet", s["id"])
+
     async def close(self, sid: str, state: str = "gestopt", who: str = "automatisch") -> None:
         s = self.get(sid)
         if s["state"] == "open":
@@ -470,6 +481,11 @@ class ShareManager(Ophalen):
                 v["session"] = v["phone"] = None       # het nummer is niet meer nodig
             self._audit(f"dossier \"{s['title']}\" {state}, foto's gewist")
             self.note(who, f"dossier {state}, foto's gewist", s)
+            if s.get("koppel") and not s.get("koppel_klaar", True):
+                # nooit beelden gehad en dus niets gemeld: de aanvraag komt terug, voor andere uren of camera's
+                s.pop("koppel")
+                self.coord.koppeling.terug()
+                self.note(who, "aanvraag uit de planning staat terug open", s)
             await self._store.async_save(self._data())     # eerst dicht en bewaard, wat hierna misloopt opent niets opnieuw
             if s.get("koppel") and not s.get("koppel_weg"):
                 try:

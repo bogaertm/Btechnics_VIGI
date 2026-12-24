@@ -40,7 +40,7 @@ Een planning kan om een cameradossier vragen. De aanvraag staat dan bovenaan het
 
 Instellen: Instellingen, Apparaten en diensten, Btechnics VIGI, Configureren. Vul het https-adres van de planning in en hetzelfde geheim als daar (minstens 24 tekens). Home Assistant kijkt ze meteen na. Een leeg adres zet de koppeling uit.
 
-Home Assistant neemt altijd zelf contact op (`/api/koppeling/camera`, header `X-Koppel-Token`). Het haalt enkel een koppelnummer, de dag, de code van de plek en het deel van de shift op, en geeft enkel het dossiernummer, de stand (klaar of gesloten) en het tijdstip door. Is de planning niet bereikbaar, dan blijft de stand in een wachtrij tot ze aangekomen is, ook na een herstart.
+Home Assistant neemt altijd zelf contact op (`/api/koppeling/camera`, header `X-Koppel-Token`). Het haalt enkel een koppelnummer, de dag, de code van de plek en het deel van de shift op, en geeft enkel het dossiernummer, de stand (klaar of gesloten) en het tijdstip door. Is de planning niet bereikbaar, dan blijft de stand in een wachtrij tot ze aangekomen is, ook na een herstart. Klaar vertrekt pas als het dossier klaargezet is en er van minstens één camera beelden zijn (v0.12.2). Stop je een dossier zonder beelden, dan staat de aanvraag terug open voor andere uren of camera's.
 
 Vaste link naar een dossier: het adres van het dashboard met de kaart, met `?dossier=<nummer>` erachter. De link opent niets zonder aanmelding en zonder de rol Admin.
 

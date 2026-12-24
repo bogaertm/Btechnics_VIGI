@@ -105,7 +105,7 @@ def samen(stukken: list[tuple[int, int]], gat: int) -> list[list[int]]:
 
 
 class Ophalen:
-    """Verwacht van de klasse eronder: hass, coord, folder, is_open(), get(), _save() en _notify()."""
+    """Verwacht van de klasse eronder: hass, coord, folder, is_open(), get(), _save(), _notify() en _klaargezet()."""
 
     def _init_ophalen(self) -> None:
         self.frames: dict[str, dict[int, list[int]]] = {}
@@ -167,6 +167,7 @@ class Ophalen:
         return {"state": p.get("state", "gesloten"), "total": total,
                 "done": total if p.get("state") == "klaar" else min(total, klaar + dood),
                 "failed": p.get("failed", 0), "error": p.get("error"),
+                "zonder": [] if p.get("state", "bezig") == "bezig" else [ch for ch, x in self.video.get(sid, {}).items() if not x],
                 "photos": sum(len(x) for x in self.frames.get(sid, {}).values())}
 
     def _gaten(self, sid: str, ch: int) -> list[tuple[int, int]]:
@@ -273,6 +274,7 @@ class Ophalen:
                     s["ready"] = int(time.time())
                     self._save()
                     self._notify(sid, "Een dossier met camerabeelden is klaar.")
+                await self._klaargezet(s)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001  fout naar de kaart

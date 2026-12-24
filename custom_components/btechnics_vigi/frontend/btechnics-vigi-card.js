@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.12.1";
+const VIGI_VERSION = "0.12.2";
 
 // eigen iconen uit de Btechnics stijlgids 2026 (app-iconen en bedieningsiconen): 24 bij 24, kleur van de tekst ernaast
 const ICOON = {
@@ -673,10 +673,12 @@ class BtechnicsVigiCard extends HTMLElement {
     const same = (m) => new Set(ms.filter((x) => x.channel === m.channel && Math.abs(x.ts - m.ts) <= 30).map((x) => x.viewer)).size;
     const extra = this._contacts.filter((c) => !s.viewers.some((v) => v.name === c.name));
     body.innerHTML = `<div class="dhead"><button class="nav" id="dback">${ic("punt-links")}Alle dossiers</button><span class="dst ${this._dosSoort(s)}">${esc(this._dosState(s))}</span></div>
-      <div class="dhead"><h2>${esc(s.title)}</h2>${s.open ? `<button class="prim" id="dzien">${ic("tonen")}Bekijken zoals een kijker</button>` : ""}</div><dl class="feiten"><dt>Nummer</dt><dd>${esc(s.id)}${s.gekoppeld ? (s.koppel_weg ? ", niet meer gekoppeld aan de planning" : ", gekoppeld aan de planning") : ""}</dd><dt>Venster</dt><dd>${esc(this._dosTijd(s))}</dd><dt>Camera's</dt><dd>${esc(s.channels.map((c) => c.name).join(", "))}</dd><dt>Reden</dt><dd>${esc(s.reason)}</dd>
+      <div class="dhead"><h2>${esc(s.title)}</h2>${s.open ? `<button class="prim" id="dzien">${ic("tonen")}Bekijken zoals een kijker</button>` : ""}</div><dl class="feiten"><dt>Nummer</dt><dd>${esc(s.id)}${s.gekoppeld ? (s.koppel_weg ? ", niet meer gekoppeld aan de planning" : s.koppel_klaar === false ? ", de planning krijgt het door zodra er beelden zijn" : ", gekoppeld aan de planning") : ""}</dd><dt>Venster</dt><dd>${esc(this._dosTijd(s))}</dd><dt>Camera's</dt><dd>${esc(s.channels.map((c) => c.name).join(", "))}</dd><dt>Reden</dt><dd>${esc(s.reason)}</dd>
         <dt>Links</dt><dd>${s.open ? `Geldig tot ${this._when(s.expires)}` : `Gesloten op ${this._when(s.closed || s.expires)}, de beelden zijn gewist`}</dd>
-        ${s.open ? `<dt>Beelden</dt><dd>${p.total ? `${mins(p.done)} van ${mins(p.total)} binnen` : "Beelden zoeken"}${p.state === "bezig" && p.total ? `, volledig over ongeveer ${mins((p.total - p.done) / 3)}. Kijken kan al.` : ""}</dd>` : ""}</dl>
+        ${s.open ? `<dt>Beelden</dt><dd>${p.total ? `${mins(p.done)} van ${mins(p.total)} binnen` : p.state === "bezig" ? "Beelden zoeken" : "Geen"}${p.state === "bezig" && p.total ? `, volledig over ongeveer ${mins((p.total - p.done) / 3)}. Kijken kan al.` : ""}</dd>` : ""}</dl>
       ${s.open && p.error ? `<div class="err">${esc(p.error)} ${p.state !== "bezig" ? `<button class="nav" id="dagain">${ic("vernieuwen")}Opnieuw proberen</button>` : ""}</div>` : ""}
+      ${s.open && p.state === "fout" && s.gekoppeld && s.koppel_klaar === false ? `<div class="sub">De planning toont dit dossier niet als klaar. Andere uren of camera's kiezen? Stop dit dossier, dan staat de aanvraag terug bovenaan de lijst.</div>` : ""}
+      ${s.open && p.state === "klaar" && (p.zonder || []).length ? `<div class="sub" id="dzonder">Geen beelden van ${esc(s.channels.filter((c) => p.zonder.includes(c.channel)).map((c) => c.name).join(", "))} in dit venster.</div>` : ""}
       ${s.unsure ? `<div class="st">Let op: het zomer- of winteruur wisselde sinds deze opname. Het uur bij de beelden kan een uur verschillen, reken er niet blind op.</div>` : ""}
       <h3 class="kop3">Aangeduide momenten</h3>
       <div class="mlist">${ms.map((m) => `<div class="mom" data-id="${esc(m.id)}"><div class="mimg"><img alt="" hidden>${m.x != null ? `<i style="left:${m.x * 100}%;top:${m.y * 100}%"></i>` : ""}</div>

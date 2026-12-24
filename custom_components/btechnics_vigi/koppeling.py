@@ -149,7 +149,12 @@ class Koppeling:
         a = self.aanvragen.pop(s["koppel"], None)
         if a and a["plek"]:
             self.cameras[a["plek"]] = [c["channel"] for c in s["channels"]]
-        await self.stand(s, "klaar")         # kijken kan meteen, het klaarzetten loopt ondertussen verder
+            await self._bewaar()
+
+    @callback
+    def terug(self) -> None:
+        """Een aanvraag kwam vrij zonder beelden: de volgende keer meteen opnieuw ophalen."""
+        self._gehaald = 0.0
 
     async def stand(self, s: dict, stand: str) -> None:
         """Eerst bewaren, dan versturen: ook na een herstart of een storing komt de stand aan."""

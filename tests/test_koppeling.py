@@ -57,7 +57,7 @@ async def plan(socket_enabled, coord):  # noqa: F811
 
 
 async def wacht(f):
-    for _ in range(100):
+    for _ in range(500):
         if f():
             return
         await asyncio.sleep(0.02)
@@ -84,12 +84,87 @@ async def test_aanvraag_wordt_dossier_en_stand_komt_aan(hass, coord, plan):  # n
     await wacht(lambda: plan.rijen[K1].get("stand") == "gesloten")
 
 
+def leeg(coord, monkeypatch, kanalen):
+    """De recorder heeft geen opnames voor deze camera's."""
+    echt = coord.client.record_search
+
+    async def zoek(ch, day):
+        return [] if ch in kanalen else await echt(ch, day)
+    monkeypatch.setattr(coord.client, "record_search", zoek)
+
+
+async def test_zonder_beelden_nooit_klaar_en_aanvraag_terug_open(hass, coord, plan, monkeypatch):  # noqa: F811
+    """Melding 24/12/2026: de planning toonde Klaar bij een dossier zonder opnames."""
+    from tests.test_shares import ready
+    k, m = coord.koppeling, coord.shares
+    await k.lijst()
+    with monkeypatch.context() as mp:
+        leeg(coord, mp, {1, 2})
+        s, _ = await make(coord, koppel=K1, channels=[1, 2])
+        await ready(coord, s["id"], "fout")
+        assert m.progress(s["id"])["error"] == "Geen opnames in dit venster." and m.progress(s["id"])["zonder"] == [1, 2]
+        await m.restart_prep(s["id"])                    # opnieuw proberen helpt niet
+        await ready(coord, s["id"], "fout")
+        await asyncio.sleep(0.1)
+        assert not plan.posts and not k.uit
+        assert m.admin_view(s)["koppel_klaar"] is False
+        assert [a["koppel"] for a in await k.lijst()] == [K2], "zolang het dossier open is, geen tweede"
+        await m.close(s["id"], who="Matthias")
+        await asyncio.sleep(0.1)
+        assert not plan.posts, "niets gemeld, dus ook geen gesloten"
+    assert [a["koppel"] for a in await k.lijst()] == [K1, K2]
+    s2, _ = await make(coord, koppel=K1)
+    await wacht(lambda: plan.rijen[K1].get("stand") == "klaar")
+    assert plan.rijen[K1]["dossier"] == s2["id"]
+    await m.delete(s["id"], "Matthias")                  # het oude verslag wissen raakt het nieuwe dossier niet
+    await asyncio.sleep(0.1)
+    assert plan.rijen[K1]["stand"] == "klaar"
+
+
+async def test_deel_van_de_cameras_heeft_beelden(hass, coord, plan, monkeypatch):  # noqa: F811
+    await coord.koppeling.lijst()
+    leeg(coord, monkeypatch, {2})
+    s, _ = await make(coord, koppel=K1, channels=[1, 2])
+    await wacht(lambda: plan.rijen[K1].get("stand") == "klaar")
+    p = coord.shares.progress(s["id"])
+    assert p["state"] == "klaar" and p["zonder"] == [2]
+
+
+async def test_klaar_pas_na_het_klaarzetten_en_een_keer(hass, coord, plan):  # noqa: F811
+    from tests.test_shares import ready
+    m = coord.shares
+    await coord.koppeling.lijst()
+    s, _ = await make(coord, koppel=K1)
+    assert m.progress(s["id"])["state"] == "bezig" and not plan.posts and not coord.koppeling.uit
+    await wacht(lambda: plan.posts)
+    assert m.progress(s["id"])["state"] == "klaar"
+    await m.restart_prep(s["id"])
+    await ready(coord, s["id"])
+    # een dossier van voor 0.12.2 was al gemeld
+    s.pop("koppel_klaar")
+    await m.restart_prep(s["id"])
+    await ready(coord, s["id"])
+    await asyncio.sleep(0.1)
+    assert len(plan.posts) == 1
+    await m.close(s["id"])
+    await wacht(lambda: plan.rijen[K1].get("stand") == "gesloten")
+
+
+async def test_gestopt_tijdens_het_klaarzetten(hass, coord, plan):  # noqa: F811
+    await coord.koppeling.lijst()
+    s, _ = await make(coord, koppel=K1)
+    await coord.shares.close(s["id"], who="Matthias")
+    await asyncio.sleep(0.2)
+    assert not plan.posts and [a["koppel"] for a in await coord.koppeling.lijst()] == [K1, K2]
+
+
 async def test_een_aanvraag_geeft_nooit_twee_dossiers(hass, coord, plan):  # noqa: F811
     await coord.koppeling.lijst()
     r = await asyncio.gather(make(coord, koppel=K1), make(coord, koppel=K1), return_exceptions=True)
     assert sum(isinstance(x, sh.ShareError) for x in r) == 1 and len(coord.shares.shares) == 1
     with pytest.raises(sh.ShareError):
         await make(coord, koppel="c" * 32)
+    await wacht(lambda: plan.posts)
     s, _ = await make(coord)                       # een gewoon dossier stuurt niets
     await coord.shares.close(s["id"])
     await wacht(lambda: not coord.koppeling.uit)
