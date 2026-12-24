@@ -54,3 +54,7 @@ Camerawet art. 9: enkel personen onder het gezag van de verantwoordelijke mogen 
 ## Snelle start van livebeeld en opnames
 
 Vanaf 0.10.0 geeft `/api/btechnics_vigi/stroom/` de stroom van de recorder ongewijzigd door als mp4 in stukjes van een halve seconde (enkel voor beheerders). De Pi zet niets om. Een browser zonder MediaSource valt terug op HLS. Livebeeld neemt WebRTC over zodra dat lukt, meestal enkel op het eigen netwerk. Een opname zo bekijken telt mee in de 4 plaatsen die de recorder heeft.
+
+## Opmaak
+
+Kaart en kijkerspagina volgen de Btechnics stijlgids 2026 (kleuren, knoppen, velden, eigen iconen), licht en donker. Het lettertype Raleway zit in `frontend/fonts` (SIL Open Font License 1.1).

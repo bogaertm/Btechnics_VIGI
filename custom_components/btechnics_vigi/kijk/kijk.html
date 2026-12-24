@@ -7,83 +7,115 @@
 <link rel="icon" href="data:,">
 <title>Camerabeelden bekijken</title>
 <style nonce="__NONCE__">
-:root { color-scheme:dark; --bg:#0d1518; --vlak:#17242a; --rand:#2f434b; --tekst:#eef3f4; --zacht:#a9babf; --accent:#F59E32; --rood:#ff9d8a; }
-* { box-sizing:border-box; }
+@font-face { font-family:Raleway; font-weight:400; font-display:swap; src:url(/btechnics_vigi_static/fonts/raleway-400.woff2) format("woff2"); }
+@font-face { font-family:Raleway; font-weight:600; font-display:swap; src:url(/btechnics_vigi_static/fonts/raleway-600.woff2) format("woff2"); }
+@font-face { font-family:Raleway; font-weight:700; font-display:swap; src:url(/btechnics_vigi_static/fonts/raleway-700.woff2) format("woff2"); }
+@font-face { font-family:Raleway; font-weight:800; font-display:swap; src:url(/btechnics_vigi_static/fonts/raleway-800.woff2) format("woff2"); }
+/* kleuren en maten uit de Btechnics stijlgids 2026 (tokens), licht en donker volgen het toestel */
+:root { color-scheme:light dark; --oranje:#ED6928; --oranje-druk:#DB5B1C; --op-oranje:#16130F; --goud:#F59E32; --petrol:#04212B;
+  --bg:#F6F3EE; --kaart:#FFFFFF; --vlak:#EFE9E1; --lijn:#E4DDD2; --inkt:#16130F; --grijs:#5D564E; --keuze:#04212B; --op-keuze:#FFFFFF;
+  --fout:#B3132E; --fout-zacht:#FBE9EB; --op-fout:#FFFFFF; --gelukt:#1B6B47; --gelukt-zacht:#E5F2EA; --info:#04212B; --info-zacht:#E3EBED; --opname:.62; }
+@media (prefers-color-scheme:dark) { :root {
+  --bg:#04212B; --kaart:#0B303D; --vlak:#082833; --lijn:#31515C; --inkt:#F6F3EE; --grijs:#C9D6DA; --keuze:#C9D6DA; --op-keuze:#04212B;
+  --fout:#FF9C9C; --fout-zacht:#4A2A35; --op-fout:#04212B; --gelukt:#7FD3A6; --gelukt-zacht:#1B474C; --info:#C9D6DA; --info-zacht:#264753; --opname:.42; } }
+* { box-sizing:border-box; min-width:0; }
 [hidden] { display:none !important; }
-html, body { margin:0; min-height:100%; background:var(--bg); color:var(--tekst); font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+html, body { margin:0; min-height:100%; background:var(--bg); color:var(--inkt); font:17px/1.5 Raleway, system-ui, sans-serif; font-variant-numeric:lining-nums tabular-nums; }
 body { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; padding:0 0 env(safe-area-inset-bottom); }
-button, input, textarea { font:inherit; color:inherit; }
-button { min-height:44px; min-width:44px; padding:0 14px; border:1px solid var(--rand); border-radius:10px; background:var(--vlak); cursor:pointer; }
-button:disabled { opacity:.45; cursor:default; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, canvas:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+button, input, textarea { font:inherit; font-variant-numeric:inherit; color:inherit; }
+button { min-height:48px; min-width:48px; padding:0 20px; border:2px solid var(--inkt); border-radius:999px; background:transparent; font-size:16px; line-height:1.2; font-weight:700; cursor:pointer; }
+@media (hover:hover) { button:hover { background:var(--inkt); color:var(--bg); } button.hoofd:hover { background:var(--oranje-druk); color:var(--op-oranje); } button.weg:hover { background:var(--fout); color:var(--op-fout); } }
+button:disabled { background:var(--vlak); border-color:transparent; color:var(--grijs); cursor:not-allowed; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, canvas:focus-visible, .lijn:focus-visible { outline:3px solid var(--inkt); outline-offset:2px; }
 button svg { display:block; fill:currentColor; }
-button.hoofd { background:var(--accent); border-color:var(--accent); color:#1d1200; font-weight:650; }
-input, textarea { width:100%; padding:10px 12px; border:1px solid var(--rand); border-radius:10px; background:#0a1012; -webkit-user-select:text; user-select:text; }
-label { display:block; margin:0 0 6px; font-weight:600; }
-h1 { font-size:1.25rem; line-height:1.25; margin:0; text-wrap:balance; }
-h2 { font-size:1rem; margin:0 0 8px; }
-.zacht { color:var(--zacht); font-size:.9rem; }
-.fout { color:var(--rood); min-height:1.45em; margin:10px 0 0; }
-.poort { max-width:26rem; margin:0 auto; padding:max(48px, 12vh) 20px 32px; }
-.poort p { margin:10px 0 20px; }
-.poort ol { margin:12px 0 20px; padding-left:22px; } .poort li { margin:0 0 10px; }
-.poort .hoofd { width:100%; margin-top:14px; }
-#code { font-size:1.7rem; letter-spacing:.35em; text-align:center; font-variant-numeric:tabular-nums; }
-.app { max-width:1100px; margin:0 auto; padding:10px 12px 32px; display:grid; gap:10px; grid-template-columns:minmax(0, 1fr); }
+button.hoofd { background:var(--oranje); border-color:transparent; color:var(--op-oranje); }
+button.hoofd:disabled { background:var(--vlak); color:var(--grijs); }
+button.weg { border-color:var(--fout); color:var(--fout); } button.weg.zeker { background:var(--fout); color:var(--op-fout); }
+button[aria-pressed=true] { background:var(--keuze); border-color:var(--keuze); color:var(--op-keuze); }
+input, textarea { width:100%; min-height:48px; padding:10px 16px; border:1.5px solid var(--grijs); border-radius:14px; background:var(--kaart); font-size:16px; -webkit-user-select:text; user-select:text; }
+input:user-invalid { border:2px solid var(--fout); }
+::placeholder { color:var(--grijs); opacity:1; }
+label { display:block; margin:0 0 6px; font-size:16px; line-height:1.4; font-weight:700; } label span { font-weight:400; color:var(--grijs); }
+h1 { font-size:28px; line-height:1.12; font-weight:800; letter-spacing:-.025em; margin:0; text-wrap:balance; }
+h2 { font-size:20px; line-height:1.25; font-weight:700; letter-spacing:-.01em; margin:0 0 8px; }
+.zacht { color:var(--grijs); font-size:14px; line-height:1.5; }
+/* melding: altijd met statusicoon, kleur staat nooit alleen */
+.fout, .stand { display:flex; gap:8px; align-items:flex-start; margin:0; font-size:14px; line-height:1.45; font-weight:600; }
+.fout { color:var(--fout); margin-top:12px; } .stand { color:var(--info); } .stand[data-soort=gelukt] { color:var(--gelukt); }
+.fout:empty, .stand:empty { display:none; }
+.fout::before, .stand::before { content:""; flex:none; width:20px; height:20px; background:currentColor; -webkit-mask:var(--icoon) center/contain no-repeat; mask:var(--icoon) center/contain no-repeat; }
+.fout { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); }
+.stand { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M12 11.6v5' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='7.3' r='1.7'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); }
+.stand[data-soort=gelukt] { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M7.5 12.4l3.1 3.1 5.9-6.6' fill='none' stroke='%23000' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); }
+.poort { max-width:28rem; margin:0 auto; padding:max(48px, 12vh) 20px 32px; }
+.poort p { margin:12px 0 20px; } .poort p.zacht { font-size:16px; } .poort p.fout { margin:12px 0 0; }
+.poort ol { margin:12px 0 20px; padding-left:24px; } .poort li { margin:0 0 12px; }
+.poort .hoofd { width:100%; margin-top:16px; }
+#code { font-size:28px; font-weight:700; letter-spacing:.3em; text-align:center; }
+.app { max-width:1100px; margin:0 auto; padding:12px 16px 32px; display:grid; gap:12px; grid-template-columns:minmax(0, 1fr); }
 .kop { display:flex; justify-content:space-between; gap:2px 16px; flex-wrap:wrap; align-items:baseline; }
-.kop h1 { font-size:1.1rem; }
-.rij { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-.cams { flex-wrap:nowrap; overflow-x:auto; padding:3px; margin:-3px; scrollbar-width:none; }
-.cams button { white-space:nowrap; } .cams button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:650; }
-.speler { display:grid; gap:10px; grid-template-columns:minmax(0, 1fr); }
-.beeld { position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:16/9; width:100%; margin:0 auto; }
+.kop h1 { font-size:20px; line-height:1.25; font-weight:700; letter-spacing:-.01em; }
+.rij { display:flex; gap:8px 12px; flex-wrap:wrap; align-items:center; }
+.cams { flex-wrap:nowrap; gap:4px; overflow-x:auto; padding:5px; margin:-5px; scrollbar-width:none; }
+.cams button { white-space:nowrap; min-height:44px; padding:0 16px; border-color:transparent; } .cams button[aria-pressed=false] { color:var(--grijs); font-weight:600; }
+@media (hover:hover) { .cams button[aria-pressed=false]:hover, .groep button[aria-pressed=false]:hover { background:var(--vlak); color:var(--inkt); } button[aria-pressed=true]:hover { background:var(--keuze); color:var(--op-keuze); } }
+.speler { display:grid; gap:12px; grid-template-columns:minmax(0, 1fr); }
+.beeld { position:relative; background:#000; border-radius:14px; overflow:hidden; aspect-ratio:16/9; width:100%; margin:0 auto; }
+/* laptop: beeld, tijdlijn en knoppen samen op het scherm */
+@media (min-width:700px) { .speler:not(.vol) .beeld { width:clamp(min(100%, 480px), calc((100dvh - 372px) * 16 / 9), 100%); } }
 .beeld video { position:absolute; inset:0; width:100%; height:100%; opacity:.01; pointer-events:none; }
 #doek { position:relative; width:100%; height:100%; display:block; touch-action:pan-y; }
 #doek.in { touch-action:none; }
-.wacht { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; color:var(--zacht); pointer-events:none; }
-.wacht.op { inset:0 0 auto; padding:8px 12px; background:rgba(0,0,0,.72); color:var(--tekst); font-size:.95rem; }
+.wacht { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; color:#F6F3EE; font-size:16px; font-weight:600; pointer-events:none; }
+.wacht.op { inset:0 0 auto; padding:8px 12px; background:rgba(4,33,43,.86); }
 .wacht:empty { display:none; }
-.start { position:absolute; left:50%; top:50%; width:84px; height:84px; margin:-42px 0 0 -42px; border-radius:50%; border:0; background:var(--accent); color:#1d1200; padding:0; display:grid; place-items:center; }
-.start svg { width:40px; height:40px; }
-.draait { position:absolute; left:50%; top:50%; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%; border:5px solid rgba(255,255,255,.35); border-top-color:var(--accent); animation:draai 1s linear infinite; pointer-events:none; }
+/* bedieningsicoon wit: wit teken in een cirkel van petrol, het randje houdt hem zichtbaar op donker beeld */
+.start { position:absolute; left:50%; top:50%; width:88px; height:88px; margin:-44px 0 0 -44px; border:2px solid #FFFFFF; background:var(--petrol); color:#FFFFFF; padding:0; display:grid; place-items:center; }
+.start svg { width:44px; height:44px; }
+.draait { position:absolute; left:50%; top:50%; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%; border:5px solid #FFFFFF; border-right-color:transparent; animation:draai 1s linear infinite; pointer-events:none; }
 @keyframes draai { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .draait { animation-duration:3s; } }
-.zoomuit { position:absolute; right:8px; bottom:8px; background:rgba(0,0,0,.72); }
-.tijd { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
-#groot { font-size:2rem; line-height:1; font-weight:700; font-variant-numeric:tabular-nums; }
-.lijn { position:relative; height:66px; touch-action:pan-y; cursor:pointer; border-radius:8px; }
-.lijn:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
-#balk { position:absolute; left:0; right:0; top:12px; width:100%; height:20px; border-radius:6px; background:#0a1012; pointer-events:none; }
-#greep { position:absolute; top:2px; width:14px; height:40px; margin-left:-7px; border-radius:7px; background:var(--accent); border:2px solid var(--bg); pointer-events:none; }
-#bel { position:absolute; top:-34px; transform:translateX(-50%); padding:4px 10px; border-radius:8px; background:var(--accent); color:#1d1200; font-weight:700; font-variant-numeric:tabular-nums; pointer-events:none; white-space:nowrap; z-index:3; }
-.uren { position:absolute; left:0; right:0; bottom:0; height:18px; font-size:.8rem; color:var(--zacht); font-variant-numeric:tabular-nums; pointer-events:none; }
+.zoomuit { position:absolute; right:8px; bottom:8px; background:var(--petrol); border-color:#FFFFFF; color:#FFFFFF; }
+.tijd { display:flex; align-items:baseline; justify-content:space-between; gap:4px 16px; flex-wrap:wrap; }
+#groot { font-size:32px; line-height:1; font-weight:800; letter-spacing:-.01em; }
+.lijn { position:relative; height:66px; touch-action:pan-y; cursor:pointer; border-radius:14px; }
+#balk { position:absolute; left:0; right:0; top:12px; width:100%; height:20px; border-radius:10px; background:var(--vlak); box-shadow:inset 0 0 0 1px var(--lijn); pointer-events:none; }
+#greep { position:absolute; top:2px; width:16px; height:40px; margin-left:-8px; border-radius:8px; background:var(--oranje); border:2px solid var(--bg); pointer-events:none; }
+#bel { position:absolute; top:-36px; transform:translateX(-50%); padding:4px 12px; border-radius:999px; background:var(--keuze); color:var(--op-keuze); font-weight:700; pointer-events:none; white-space:nowrap; z-index:3; }
+.uren { position:absolute; left:0; right:0; bottom:0; height:20px; font-size:13px; font-weight:600; color:var(--grijs); pointer-events:none; }
 .uren span { position:absolute; transform:translateX(-50%); white-space:nowrap; } .uren span:first-child { transform:none; } .uren span:last-child { transform:translateX(-100%); }
-.knoppen { display:grid; grid-template-columns:1fr 1fr 1.25fr 1fr 1fr; gap:8px; width:100%; max-width:560px; margin:0 auto; }
-.knoppen button { min-height:56px; padding:0 2px; display:grid; place-items:center; align-content:center; line-height:1.15; font-variant-numeric:tabular-nums; }
-.knoppen small { display:block; font-size:.78rem; color:var(--zacht); } .knoppen b { font-size:1rem; font-weight:650; }
-.knoppen svg { width:26px; height:26px; } #speel { background:var(--accent); border-color:var(--accent); color:#1d1200; } #speel small { color:inherit; }
-.tweede { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; }
-.groep { display:flex; border:1px solid var(--rand); border-radius:10px; overflow:hidden; background:var(--vlak); }
-.groep button { border:0; border-radius:0; background:none; padding:0 12px; font-variant-numeric:tabular-nums; } .groep button + button { border-left:1px solid var(--rand); }
-.groep button[aria-pressed=true] { background:#eef3f4; color:#0d1518; font-weight:700; }
+.sleutel { display:flex; gap:4px 16px; flex-wrap:wrap; } .sleutel i { display:inline-block; width:18px; height:10px; border-radius:5px; background:var(--keuze); margin-right:6px; } .sleutel i.half { opacity:var(--opname); }
+.knoppen { display:grid; grid-template-columns:1fr 1fr 1.25fr 1fr 1fr; gap:8px; width:100%; max-width:580px; margin:0 auto; }
+.knoppen button { min-height:56px; padding:0 2px; display:grid; place-items:center; align-content:center; line-height:1.15; }
+.knoppen small { display:block; font-size:13px; font-weight:600; } .knoppen b { font-size:16px; font-weight:700; }
+.knoppen svg { width:24px; height:24px; } #speel { background:var(--keuze); border-color:var(--keuze); color:var(--op-keuze); }
+.tweede { display:flex; flex-wrap:wrap; gap:8px 12px; justify-content:center; }
+.groep { display:flex; gap:2px; border:2px solid var(--lijn); border-radius:999px; padding:2px; background:var(--kaart); }
+.groep button { min-height:44px; border-color:transparent; padding:0 14px; }
 .groep button:focus-visible { outline-offset:-3px; }
-.zoek { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:6px 8px; max-width:26rem; } .zoek label { grid-column:1/-1; margin:0; }
-.zoek input { min-height:44px; min-width:0; }
+.zoek { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:6px 8px; max-width:28rem; } .zoek label { grid-column:1/-1; margin:0; }
 .vol { position:fixed; inset:0; z-index:9; background:var(--bg); padding:max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); align-content:center; gap:8px; overflow:auto; }
-.vol .beeld { width:min(100%, calc((100dvh - 266px) * 16 / 9)); }
+.vol .beeld { width:min(100%, calc((100dvh - 270px) * 16 / 9)); } .vol .sleutel { display:none; }
 @media (max-height:520px) and (orientation:landscape) {
-  .vol { gap:2px; } .vol .beeld { width:min(100%, calc((100dvh - 128px) * 16 / 9)); border-radius:0; }
-  .vol .tijd { position:absolute; left:14px; top:10px; background:rgba(0,0,0,.6); padding:4px 10px; border-radius:8px; z-index:2; } .vol #groot { font-size:1.3rem; } .vol #echt { display:none; }
-  .vol .onder { display:flex; gap:8px; justify-content:center; } .vol .knoppen { margin:0; max-width:420px; } .vol .knoppen button { min-height:44px; } .vol .tweede { flex-wrap:nowrap; }
-  .vol .lijn { height:56px; } .vol .knoppen small { display:none; } .vol [data-stap="-60"] b::before, .vol [data-stap="-10"] b::before { content:"− "; } .vol .knoppen [data-stap="60"] b::before, .vol .knoppen [data-stap="10"] b::before { content:"+ "; }
+  .vol { gap:2px; } .vol .beeld { width:min(100%, calc((100dvh - 132px) * 16 / 9)); border-radius:0; }
+  .vol .tijd { position:absolute; left:14px; top:10px; background:rgba(4,33,43,.86); color:#FFFFFF; padding:6px 12px; border-radius:999px; z-index:2; } .vol #groot { font-size:20px; } .vol #echt { display:none; }
+  .vol .onder { display:flex; gap:8px; justify-content:center; } .vol .knoppen { margin:0; width:auto; flex:0 1 400px; grid-template-columns:repeat(5, minmax(max-content, 1fr)); gap:4px; } .vol .knoppen button { min-height:48px; padding:0 8px; } .vol .tweede { flex-wrap:nowrap; gap:6px; } .vol .tweede button { padding:0 8px; white-space:nowrap; }
+  .vol #volknop { position:absolute; right:14px; top:8px; z-index:2; padding:0 16px; background:var(--petrol); border-color:#FFFFFF; color:#FFFFFF; }
+  .vol .lijn { height:56px; } .vol .knoppen small { display:none; } .vol [data-stap="-60"] b::before, .vol [data-stap="-10"] b::before { content:"− "; } .vol .knoppen [data-stap="60"] b::before, .vol .knoppen [data-stap="10"] b::before { content:"+ "; } .vol .knoppen b { font-size:15px; }
 }
+@media (max-height:520px) and (max-width:700px) and (orientation:landscape) { .vol .knoppen { grid-template-columns:repeat(3, minmax(max-content, 1fr)); flex-basis:300px; } .vol .knoppen [data-stap="-60"], .vol .knoppen [data-stap="60"] { display:none; } }
+/* ook in het groot is het moment meteen aan te duiden, naast of onder het beeld */
+@media (orientation:landscape) and (min-width:740px) { .speler.vol + #dit { position:fixed; right:max(14px, env(safe-area-inset-right)); top:64px; z-index:10; min-width:0; } }
+@media (orientation:portrait) and (min-height:700px) { .speler.vol + #dit { position:fixed; left:16px; right:16px; bottom:max(16px, env(safe-area-inset-bottom)); z-index:10; } }
 .draaitip { display:none; margin:0; text-align:center; } @media (orientation:portrait) and (max-width:600px) { .vol .draaitip { display:block; } }
-.onder { display:grid; gap:10px; }
-.paneel { border:1px solid var(--rand); border-radius:12px; background:var(--vlak); padding:14px; }
-.paneel .rij { margin-top:12px; } .paneel textarea { min-height:76px; resize:vertical; }
-.velden { display:grid; gap:12px; margin-top:12px; } #mtijd { max-width:11rem; }
-.mijn { list-style:none; margin:0; padding:0; } .mijn li { display:flex; gap:10px; align-items:center; border-top:1px solid var(--rand); padding:6px 0; }
-.mijn .naar { flex:1; min-width:0; text-align:left; border:0; background:none; padding:4px 0; overflow-wrap:anywhere; }
+.onder { display:grid; gap:12px; }
+.paneel { border:1px solid var(--lijn); border-radius:24px; background:var(--kaart); padding:20px 16px; }
+.paneel textarea { min-height:104px; resize:vertical; display:block; }
+.velden { display:grid; gap:20px; margin-top:16px; } #mtijd { max-width:12rem; }
+.mijn { list-style:none; margin:0; padding:0; } .mijn li { display:flex; gap:12px; align-items:center; border-top:1px solid var(--lijn); padding:8px 0; }
+.mijn .naar { flex:1; text-align:left; border-color:transparent; border-radius:14px; background:none; padding:8px 0; font-weight:600; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:4px; color:inherit; }
+@media (min-width:700px) { .paneel { padding:24px; } #dit { justify-self:center; min-width:280px; } }
+@media (min-width:960px) { .onder { grid-template-columns:420px auto; justify-content:center; align-items:center; } }
 </style>
 </head>
 <body>
@@ -101,7 +133,7 @@ h2 { font-size:1rem; margin:0 0 8px; }
   <form id="f-code">
     <label for="code">Code</label>
     <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
-    <button class="hoofd" type="submit">Openen</button>
+    <button class="hoofd" type="submit">Beelden openen</button>
     <p class="fout" id="codefout" role="alert"></p>
   </form>
 </section>
@@ -125,21 +157,21 @@ h2 { font-size:1rem; margin:0 0 8px; }
   <div class="speler" id="speler">
     <div class="beeld" id="beeld"><canvas id="doek" width="1280" height="720" tabindex="0" aria-label="Camerabeeld. Tik om af te spelen of te pauzeren."></canvas>
       <div class="draait" id="draait" hidden></div><div class="wacht" id="melding" role="status"></div>
-      <button class="start" id="start" type="button" aria-label="Afspelen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+      <button class="start" id="start" type="button" aria-label="Afspelen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 6.3c0-1.2 1.3-1.9 2.3-1.3l10 6.4c1 .6 1 2 0 2.6l-10 6.4c-1 .6-2.3-.1-2.3-1.3z"/></svg></button>
       <button class="zoomuit" id="zoomuit" type="button" hidden>Heel beeld</button></div>
-    <div class="tijd"><span id="groot"></span><span class="zacht" id="echt"></span></div>
+    <div class="tijd"><span id="groot"></span><div class="zacht sleutel" id="sleutel" hidden><span><i></i>binnen</span><span><i class="half"></i>opgenomen, komt nog binnen</span></div><span class="zacht" id="echt"></span></div>
     <div class="lijn" id="lijn" role="slider" tabindex="0" aria-label="Tijdstip" aria-valuemin="0"><canvas id="balk" height="20" aria-hidden="true"></canvas>
       <div id="greep"></div><div id="bel" hidden></div><div class="uren" id="uren"></div></div>
     <div class="onder">
       <div class="knoppen" id="knoppen">
         <button type="button" data-stap="-60"><b>1 min</b><small>terug</small></button><button type="button" data-stap="-10"><b>10 s</b><small>terug</small></button>
-        <button type="button" id="speel"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="speelvorm" d="M7 4.5v15l13-7.5z"/></svg><small id="speeltekst">Afspelen</small></button>
+        <button type="button" id="speel"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="speelvorm" d="M6.6 6.3c0-1.2 1.3-1.9 2.3-1.3l10 6.4c1 .6 1 2 0 2.6l-10 6.4c-1 .6-2.3-.1-2.3-1.3z"/></svg><small id="speeltekst">Afspelen</small></button>
         <button type="button" data-stap="10"><b>10 s</b><small>verder</small></button><button type="button" data-stap="60"><b>1 min</b><small>verder</small></button>
       </div>
       <div class="tweede">
         <div class="groep" role="group" aria-label="Een seconde verspringen"><button type="button" data-stap="-1" aria-label="1 seconde terug">− 1 s</button><button type="button" data-stap="1" aria-label="1 seconde verder">+ 1 s</button></div>
         <div class="groep" id="tempo" role="group" aria-label="Snelheid"><button type="button" data-k="1" aria-pressed="true">1x</button><button type="button" data-k="2" aria-pressed="false">2x</button><button type="button" data-k="10" aria-pressed="false">10x</button></div>
-        <button type="button" id="volknop">Groot</button>
+        <button type="button" id="volknop">Groot beeld</button>
       </div>
     </div>
     <p class="zacht draaitip">Draai je gsm voor een groter beeld.</p>
@@ -150,17 +182,17 @@ h2 { font-size:1rem; margin:0 0 8px; }
     <p class="zacht" id="duidtip">Tik in het beeld op de persoon of de plaats. Dat hoeft niet, maar het helpt.</p>
     <form id="f-duid" class="velden">
       <div><label for="mtijd">Tijdstip</label><input class="uurveld" id="mtijd" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="uu:mm:ss" required></div>
-      <div><label for="mnota">Wat zag je?</label><textarea id="mnota" maxlength="500" placeholder="Bijvoorbeeld: persoon met rode trui neemt de kassa mee"></textarea></div>
-      <div class="rij"><button class="hoofd" type="submit">Bewaren</button><button type="button" id="duidweg">Annuleren</button></div>
+      <div><label for="mnota">Wat zag je? <span>(optioneel)</span></label><textarea id="mnota" maxlength="500" placeholder="Bijvoorbeeld: persoon met rode trui neemt de kassa mee"></textarea></div>
+      <div class="rij"><button class="hoofd" type="submit">Moment bewaren</button><button type="button" id="duidweg">Annuleren</button></div>
       <p class="fout" id="duidfout" role="alert"></p>
     </form>
   </section>
   <form class="zoek" id="f-zoek">
     <label for="omstreeks">Naar een uur springen</label>
-    <input class="uurveld" id="omstreeks" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="uu:mm:ss" required><button type="submit">Ga</button>
+    <input class="uurveld" id="omstreeks" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="uu:mm:ss" required><button type="submit">Springen</button>
   </form>
   <section id="mijnvak" hidden><h2>Wat je aanduidde</h2><ul class="mijn" id="mijn"></ul></section>
-  <p class="zacht" id="stand" role="status"></p>
+  <p class="stand" id="stand" role="status"></p>
 </section>
 </main>
 <script nonce="__NONCE__">
@@ -294,7 +326,7 @@ function teken(bm) {
   if (!bm || document.hidden) { g.clearRect(0, 0, c.width, c.height); return; }
   g.setTransform(zoom.k, 0, 0, zoom.k, zoom.x, zoom.y);
   if (bm.klein) g.drawImage(bm.klein, bm.x, bm.y, bm.w, bm.h, 0, 0, c.width, c.height); else g.drawImage(bm, 0, 0, c.width, c.height);
-  if (punt && duiden) for (const [kl, w] of [["#000", 9], ["#F59E32", 5]]) { g.strokeStyle = kl; g.lineWidth = w / zoom.k; g.beginPath(); g.arc(punt.x * c.width, punt.y * c.height, c.width * .035 / zoom.k, 0, 7); g.stroke(); }
+  if (punt && duiden) for (const [kl, w] of [["#000", 9], ["#ED6928", 5]]) { g.strokeStyle = kl; g.lineWidth = w / zoom.k; g.beginPath(); g.arc(punt.x * c.width, punt.y * c.height, c.width * .035 / zoom.k, 0, 7); g.stroke(); }
   if (bm !== V.v) return;
   g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(watermerk(c), 0, 0);
   const o = `Opname ${fmt(was, { day: "2-digit", month: "2-digit", year: "numeric" })} ${uurs(was)}`, px = Math.max(16, c.width / 48);
@@ -303,6 +335,7 @@ function teken(bm) {
 function klok(tijd) { $("groot").textContent = uurs(tijd); plaats(tijd); if (!duiden) $("mtijd").value = uurs(tijd); }
 const meld = (txt) => { const m = $("melding"); if (m.textContent !== txt) m.textContent = txt; m.classList.toggle("op", !!laatst); };
 
+const GEEN_VIDEO = "Dit toestel kan de video niet afspelen. Je ziet een foto om de 2 seconden. Probeer een recentere browser of een ander toestel.";
 /* ---- video: versleutelde stukjes van ca. 2 s, ontcijferd in de pagina en achter elkaar gezet (MediaSource).
    De tijd van de video is het aantal seconden sinds het begin van het venster, plus 1. ---- */
 const V = {
@@ -324,7 +357,12 @@ const V = {
   // beeld van de video op het doek; bij het schuiven en op 10x tekenen de foto's
   toon(x) { if (!S || sleept || snelfoto || !this.v || this.v.seeking || Math.abs(x - this.v.currentTime) > 1.5) return; const tijd = this.van(x); if (Math.abs(tijd - t) > 3 && !speelt) return;
     vraag++; was = tijd; laatst = this.v; if (speelt) t = tijd; draai(false); meld(""); $("echt").textContent = speelt && tempo > 1 && this.v.playbackRate === 1 ? "Dit stuk komt nog binnen, voorlopig 1x" : ""; klok(speelt ? tijd : t); teken(this.v); },
-  stuk() { this.weg(); this.kapot = true; $("stand").textContent = "Dit toestel kan de video niet afspelen. Je ziet een foto om de 2 seconden. Probeer een recentere browser of een ander toestel."; const door = speelt; if (door) { stop(); speel(); } else ga(t); },
+  // een fout onderweg is meestal eenmalig: tot 3 keer per halve minuut opnieuw beginnen op dezelfde plaats. Kan het
+  // toestel dit soort beeld echt niet aan, dan foto's
+  fouten: [],
+  stuk(nooit) { const nu = Date.now(); this.fouten = this.fouten.filter((x) => nu - x < 30000); this.fouten.push(nu);
+    if (!nooit && this.fouten.length <= 3) { const door = speelt; if (door) stop(); this.weg(); draai(true); setTimeout(() => { if (!S || this.kapot) return; if (door) speel(); else ga(t); }, 300); return; }
+    this.weg(); this.kapot = true; $("stand").textContent = GEEN_VIDEO; const door = speelt; if (door) { stop(); speel(); } else ga(t); },
   // hoever er vanaf dit punt aansluitend beeld klaarstaat
   // rand: staat de video stil op het einde van wat er is, dan telt dat als binnen en komt het volgende stukje aan de beurt
   tot(x, rand) { const b = this.v.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) <= x + .15 && b.end(i) > x + (rand ? -.1 : .05)) { let e = b.end(i); for (let k = i + 1; k < b.length && b.start(k) - e < .35; k++) e = b.end(k); return rand ? Math.max(e, x + .001) : e; } return x; },
@@ -352,11 +390,15 @@ const V = {
         if (n === this.n && this.tot(x, true) <= eind) await new Promise((k) => setTimeout(k, 1000));      // niets bijgekomen: nooit blijven vragen zonder pauze
       }
       else if (r.wacht) meld("De recorder is bezig met andere kijkers. Je beeld komt zo.");
-      else if ("geen" in r) this.gat = { van: eind, tot: r.geen === null ? Infinity : this.naar(r.geen / 1000) };
+      else if (r.geen === null && !S.channels.find((c) => c.channel === ch).opname.length && S.prep.state === "bezig") { meld("De beelden worden klaargezet. Je beeld komt zo."); await new Promise((k) => setTimeout(k, 1500)); }      // dossier is net gemaakt
+      else if ("geen" in r) {
+        this.gat = { van: eind, tot: r.geen === null ? Infinity : this.naar(r.geen / 1000) };
+        if (!speelt && eind - x < .1) return leeg(this.gat.tot === Infinity ? null : this.van(this.gat.tot));      // stil op een plaats zonder opname
+      }
     } catch (e) {
       if (e.name === "AbortError" || n !== this.n || ab !== this.ab) return;
       if (e.info || e.status) { stop(); mis(e, "melding"); return; }
-      if (/buffer|append|codec|decode/i.test(e.message) || e.name === "InvalidStateError" || e.name === "NotSupportedError") return this.stuk();
+      if (/buffer|append|codec|decode/i.test(e.message) || e.name === "InvalidStateError" || e.name === "NotSupportedError") return this.stuk(e.message === "codec");
       meld("Geen verbinding. Even geduld, het wordt opnieuw geprobeerd."); await new Promise((k) => setTimeout(k, 2000));
     } finally { if (ab === this.ab) { this.bezig = false; this.ab = null; } }
     if (n === this.n) { hapert(); setTimeout(() => this.vul(), 0); }
@@ -381,6 +423,13 @@ const V = {
     }
   },
 };
+// gekozen plaats zonder opname: naar het eerste beeld erna, of zeggen dat er niets is
+function leeg(naar) {
+  if (sleept) return;
+  draai(false); const om = uurs(t);
+  if (naar === null || naar >= S.end - .5) { laatst = null; teken(null); meld(`Om ${om} is er niets opgenomen, en daarna ook niet meer.`); return; }
+  ga(naar + .02); $("stand").textContent = `Om ${om} is er niets opgenomen. Dit is het eerste beeld daarna.`;
+}
 // soort beeld uit de kop van een mp4 (avcC of hvcC), zoals MediaSource het wil horen
 function mp4Codec(u) {
   const zoek = (n) => { for (let i = 0; i < Math.min(u.length - 20, 5000); i++) if (String.fromCharCode(u[i], u[i + 1], u[i + 2], u[i + 3]) === n) return i + 4; return -1; };
@@ -416,14 +465,14 @@ function ga(tijd, snel) {          // naar een tijdstip: meteen een foto in de b
   V.zoek(t); if (speelt) V.v.play().catch(() => {});
 }
 function wissel(i, tijd) { cam = i; punt = null; herzoom(); laatst = null; [...$("cams").children].forEach((x, j) => x.setAttribute("aria-pressed", j === i)); balk(); setTimeout(kleinLaden, 0); ga(tijd === undefined ? t : tijd); }
-function knop() { $("speelvorm").setAttribute("d", speelt ? "M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z" : "M7 4.5v15l13-7.5z"); $("speeltekst").textContent = speelt ? "Pauze" : "Afspelen"; $("start").hidden = gestart || speelt || duiden || zoom.k > 1; }
+function knop() { $("speelvorm").setAttribute("d", speelt ? "M7.1 4h1.4a1.6 1.6 0 0 1 1.6 1.6v12.8a1.6 1.6 0 0 1-1.6 1.6H7.1a1.6 1.6 0 0 1-1.6-1.6V5.6A1.6 1.6 0 0 1 7.1 4zM15.5 4h1.4a1.6 1.6 0 0 1 1.6 1.6v12.8a1.6 1.6 0 0 1-1.6 1.6h-1.4a1.6 1.6 0 0 1-1.6-1.6V5.6A1.6 1.6 0 0 1 15.5 4z" : "M6.6 6.3c0-1.2 1.3-1.9 2.3-1.3l10 6.4c1 .6 1 2 0 2.6l-10 6.4c-1 .6-2.3-.1-2.3-1.3z"); $("speeltekst").textContent = speelt ? "Pauze" : "Afspelen"; $("start").hidden = gestart || speelt || duiden || zoom.k > 1; }
 function stop() { const v = V.v, liep = speelt; speelt = false; clearInterval(loop); loop = null; if (v) v.pause(); draai(false); knop(); if (liep && snelfoto) { snelfoto = false; ga(t); } snelfoto = false; }
 let loop = null;
 function speel() {
   if (duiden || !S) return;
   gestart = true;                  // de grote knop staat enkel in het begin over het beeld
   if (t >= S.end - 1) t = S.start;
-  speelt = true; knop(); $("stand").textContent = S.prep.state === "bezig" ? klaarzetten(S.prep) : "";
+  speelt = true; knop(); $("stand").textContent = V.kapot ? GEEN_VIDEO : S.prep.state === "bezig" ? klaarzetten(S.prep) : "";
   if (tempo > 2 || V.kapot) return speelFotos();
   snelfoto = false;
   const v = V.v; if (!v || V.ch !== kan().channel || Math.abs(V.van(v.currentTime) - t) > .3) ga(t); else { V.doel = v.currentTime; V.vul(); }
@@ -451,7 +500,7 @@ const isKlaar = (tijd) => kan().klaar.some(([a, b]) => a - 1 <= tijd - S.start &
 function zetTempo(k) { const liep = speelt; if (liep) stop(); tempo = k; $("tempo").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.k === k)); if (liep) speel(); }
 // 10x, of een toestel zonder video: foto's na elkaar. Komt een foto te laat, dan valt er een weg en blijft de snelheid juist
 function speelFotos() {
-  snelfoto = true; if (V.v) V.v.pause(); let vrij = true, doel = t, vorig = performance.now(); const ik = {}; speelFotos.ik = ik;
+  snelfoto = true; $("echt").textContent = ""; if (V.v) V.v.pause(); let vrij = true, doel = t, vorig = performance.now(); const ik = {}; speelFotos.ik = ik;
   clearInterval(loop); loop = setInterval(() => { const nu = performance.now(); doel += (Math.min(1000, nu - vorig) / 1000) * tempo; vorig = nu; if (!vrij || speelFotos.ik !== ik) return;
     const f = kan().frames, i = index(doel), vlg = f[index(t) + 1];
     if (vlg === undefined || doel >= S.end) { stop(); $("stand").textContent = S.prep.state === "bezig" ? "Hierna is er nog niets klaar voor 10x. Speel verder op 1x." : "Einde van de beelden."; return; }
@@ -462,7 +511,7 @@ function speelFotos() {
     haal(ch, ts).then((bm) => { if (n !== vraag || speelFotos.ik !== ik || !speelt) return; laatst = bm; t = was = ts; klok(ts); teken(bm); draai(false); meld(""); const st = Math.max(1, Math.round(tempo * .25 / 2)); for (const q of [1, 2, 3]) if (f[j + q * st] !== undefined) haal(ch, S.start + f[j + q * st]).catch(() => {}); })
       .catch((e) => { if (speelFotos.ik === ik) { stop(); mis(e, "melding"); } }).finally(() => { vrij = true; }); }, 100);
 }
-const klaarzetten = (p) => { const n = Math.ceil((p.total - p.done) / 3 / 60); return `Je kan overal al kijken. 2x en 10x werken vlot in het lichte stuk van de tijdlijn, de rest is binnen over ongeveer ${n < 2 ? "een minuut" : n + " minuten"}.`; };
+const klaarzetten = (p) => { const n = Math.ceil((p.total - p.done) / 3 / 60); return `Je kan overal al kijken. 2x en 10x werken vlot in het volle deel van de tijdlijn, de rest is binnen over ongeveer ${n < 2 ? "een minuut" : n + " minuten"}.`; };
 
 function mis(e, waar) {
   if (e.info && e.info.gone) return weg(e.message);
@@ -490,24 +539,26 @@ function vul(d, eerst) {
     const li = document.createElement("li"), a = document.createElement("button"), w = document.createElement("button");
     a.className = "naar"; a.textContent = `${uurs(x.ts)}, ${(d.channels.find((c) => c.channel === x.channel) || {}).name}${x.note ? ": " + x.note : ""}`;
     a.onclick = () => { stop(); wissel(d.channels.findIndex((c) => c.channel === x.channel), x.ts); $("speler").scrollIntoView({ block: "nearest" }); };
-    w.textContent = "Wissen"; w.setAttribute("aria-label", `Aanduiding van ${uurs(x.ts)} wissen`);
-    w.onclick = async () => { try { vul(await post("wis", { id: x.id })); } catch (e) { mis(e, "stand"); } };
+    w.className = "weg"; w.type = "button"; w.textContent = "Wissen"; w.setAttribute("aria-label", `Aanduiding van ${uurs(x.ts)} wissen`);
+    w.onclick = async () => { if (!w.classList.contains("zeker")) { w.classList.add("zeker"); w.textContent = "Zeker wissen"; w.removeAttribute("aria-label"); setTimeout(() => { w.classList.remove("zeker"); w.textContent = "Wissen"; w.setAttribute("aria-label", `Aanduiding van ${uurs(x.ts)} wissen`); }, 4000); return; } try { vul(await post("wis", { id: x.id })); } catch (e) { mis(e, "stand"); } };
     li.append(a, w); m.append(li);
   });
   $("mijnvak").hidden = !d.moments.length;
   const p = d.prep;
+  $("sleutel").hidden = p.state !== "bezig"; delete $("stand").dataset.soort;
   $("stand").textContent = p.state === "bezig" ? klaarzetten(p) : p.error || "";
+  if (V.kapot) $("stand").textContent = GEEN_VIDEO;
   if (d.unsure) $("stand").textContent = "Let op: het zomer- of winteruur wisselde sinds deze opname. Het uur bij de beelden kan een uur verschillen. " + $("stand").textContent;
   toon("p-app");
   balk(); kleinLaden();
   if (eerst) { if (liggend.matches) vol(true); if (d.hint) $("omstreeks").value = uurs(d.hint); ga(d.hint || d.start); if (S.preview) $("geldig").textContent = "Zo ziet een kijker dit dossier"; }
 }
-/* ---- tijdlijn: donker is geen opname, grijsblauw is opgenomen, licht is al binnen ---- */
+/* ---- tijdlijn: leeg is geen opname, half is opgenomen, vol is al binnen ---- */
 function balk() {
   const c = $("balk"), g = c.getContext("2d"), L = S.end - S.start, w = c.width = Math.round(c.clientWidth * devicePixelRatio) || 600, h = c.height = Math.round(20 * devicePixelRatio);
-  const vak = (kl, r) => { g.fillStyle = kl; for (const [a, b] of r) g.fillRect((Math.max(0, a) / L) * w, 0, Math.max(1, ((Math.min(L, b) - Math.max(0, a)) / L) * w), h); };
-  vak("#35505b", kan().opname); vak("#7fb0c2", kan().klaar);
-  g.fillStyle = "#fff"; for (const m of S.moments) if (m.channel === kan().channel) g.fillRect(((m.ts - S.start) / L) * w - 2 * devicePixelRatio, 0, 4 * devicePixelRatio, h);
+  const kl = getComputedStyle(document.documentElement), vak = (dek, r) => { g.fillStyle = kl.getPropertyValue("--keuze"); g.globalAlpha = dek; for (const [a, b] of r) g.fillRect((Math.max(0, a) / L) * w, 0, Math.max(1, ((Math.min(L, b) - Math.max(0, a)) / L) * w), h); };
+  vak(+kl.getPropertyValue("--opname"), kan().opname); g.globalAlpha = 1; for (const [a, b] of kan().klaar) g.clearRect((Math.max(0, a) / L) * w, 0, ((Math.min(L, b) - Math.max(0, a)) / L) * w, h); vak(1, kan().klaar);
+  const px = devicePixelRatio; for (const m of S.moments) if (m.channel === kan().channel) for (const [k, d] of [["--bg", 4], ["--oranje", 2]]) { g.fillStyle = kl.getPropertyValue(k); g.fillRect(((m.ts - S.start) / L) * w - d * px, 0, 2 * d * px, h); }
   plaats(t);
 }
 function plaats(tijd) { const p = ((tijd - S.start) / (S.end - S.start)) * 100, l = $("lijn"); $("greep").style.left = p + "%"; l.setAttribute("aria-valuemax", S.end - S.start); l.setAttribute("aria-valuenow", Math.round(tijd - S.start)); l.setAttribute("aria-valuetext", uurs(tijd));
@@ -534,7 +585,7 @@ document.querySelectorAll(".uurveld").forEach((v) => { v.onfocus = () => v.selec
 document.querySelectorAll("[data-stap]").forEach((b) => { b.onclick = () => { const n = +b.dataset.stap; if (Math.abs(n) === 1) stop(); ga(t + n); }; });
 $("speel").onclick = $("start").onclick = () => speelt ? stop() : speel();
 $("tempo").querySelectorAll("button").forEach((b) => { b.onclick = () => zetTempo(+b.dataset.k); });
-function vol(aan) { $("speler").classList.toggle("vol", aan); $("volknop").textContent = aan ? "Kleiner" : "Groot"; document.body.style.overflow = aan ? "hidden" : ""; balk(); }
+function vol(aan) { $("speler").classList.toggle("vol", aan); $("volknop").textContent = aan ? "Kleiner beeld" : "Groot beeld"; document.body.style.overflow = aan ? "hidden" : ""; balk(); }
 $("volknop").onclick = () => vol(!$("speler").classList.contains("vol"));
 // gsm gedraaid: het beeld vult vanzelf het scherm
 const liggend = matchMedia("(orientation:landscape) and (max-height:520px)");
@@ -545,7 +596,7 @@ $("duidweg").onclick = duidDicht;
 $("f-duid").onsubmit = async (e) => { e.preventDefault(); const b = e.submitter; const k = naarTijd($("mtijd").value, t);
   if (k === null) { $("duidfout").textContent = `Kies een tijdstip tussen ${uur(S.start)} en ${uur(S.end)}.`; return; }
   if (b) b.disabled = true;
-  try { const d = await post("moment", { channel: kan().channel, ts: k, x: punt && punt.x, y: punt && punt.y, note: $("mnota").value }); duidDicht(); vul(d); $("stand").textContent = "Bewaard. Je verantwoordelijke kan dit nu zien."; }
+  try { const d = await post("moment", { channel: kan().channel, ts: k, x: punt && punt.x, y: punt && punt.y, note: $("mnota").value }); duidDicht(); vul(d); $("stand").textContent = "Bewaard. Je verantwoordelijke kan dit nu zien."; $("stand").dataset.soort = "gelukt"; }
   catch (x) { mis(x, "duidfout"); } finally { if (b) b.disabled = false; } };
 
 /* ---- vergroten: knijpen, wiel of dubbel tikken; slepen verschuift ---- */
@@ -556,7 +607,8 @@ function zet(k, x, y) { k = Math.min(6, Math.max(1, k)); zoom = { k, x: Math.min
 function rond(p, k) { k = Math.min(6, Math.max(1, k)); zet(k, p.x - ((p.x - zoom.x) / zoom.k) * k, p.y - ((p.y - zoom.y) / zoom.k) * k); }
 function herzoom() { zet(1, 0, 0); }
 $("zoomuit").onclick = herzoom;
-doek.addEventListener("wheel", (e) => { e.preventDefault(); rond(pos(e), zoom.k * (e.deltaY < 0 ? 1.2 : 1 / 1.2)); }, { passive: false });
+// het wiel laat de pagina rollen; vergroten met knijpen op een trackpad, met ctrl of cmd, of als het beeld het scherm vult
+doek.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey && zoom.k === 1 && !$("speler").classList.contains("vol")) return; e.preventDefault(); rond(pos(e), zoom.k * (e.deltaY < 0 ? 1.2 : 1 / 1.2)); }, { passive: false });
 doek.addEventListener("pointerdown", (e) => { vingers.set(e.pointerId, pos(e)); try { doek.setPointerCapture(e.pointerId); } catch (x) { /* al los */ } begin = { ...pos(e), t: Date.now(), z: { ...zoom }, ver: false, d: afstand() }; });
 function afstand() { const v = [...vingers.values()]; return v.length === 2 ? Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y) : 0; }
 doek.addEventListener("pointermove", (e) => { if (!vingers.has(e.pointerId) || !begin) return; const p = pos(e); vingers.set(e.pointerId, p);
@@ -574,6 +626,7 @@ document.addEventListener("visibilitychange", () => { if (S && S.accepted) { if 
 document.addEventListener("keydown", (e) => { if ($("p-app").hidden || /INPUT|TEXTAREA|BUTTON/.test(e.target.tagName)) return; const n = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -10, ArrowUp: 10 }[e.key];
   if (n) { e.preventDefault(); if (Math.abs(n) === 1) stop(); ga(t + n); } else if (e.key === " ") { e.preventDefault(); if (speelt) stop(); else speel(); } else if (e.key === "Escape" && $("speler").classList.contains("vol")) $("volknop").click(); });
 addEventListener("resize", () => S && S.accepted && balk());
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => S && S.accepted && balk());
 addEventListener("hashchange", () => location.reload());
 
 // zolang er foto's bijkomen, of om te merken dat de toegang gestopt is

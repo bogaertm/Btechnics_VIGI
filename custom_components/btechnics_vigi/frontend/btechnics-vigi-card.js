@@ -5,7 +5,38 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.11.0";
+const VIGI_VERSION = "0.11.1";
+
+// eigen iconen uit de Btechnics stijlgids 2026 (app-iconen en bedieningsiconen): 24 bij 24, kleur van de tekst ernaast
+const ICOON = {
+  "kruis": "M6.63 4.37L12 9.74L17.37 4.37Q17.93 3.8 18.5 3.8Q19.07 3.8 19.63 4.37Q20.76 5.5 19.63 6.63L14.26 12L19.63 17.37Q20.76 18.5 19.63 19.63Q18.5 20.76 17.37 19.63L12 14.26L6.63 19.63Q5.5 20.76 4.37 19.63Q3.8 19.07 3.8 18.5Q3.8 17.93 4.37 17.37L9.74 12L4.37 6.63Q3.24 5.5 4.37 4.37Q5.5 3.24 6.63 4.37Z",
+  "punt-links": "M14.27 19.93L7.47 13.13Q6.34 12 7.47 10.87L14.27 4.07Q15.4 2.94 16.53 4.07Q17.1 4.63 17.1 5.2Q17.1 5.77 16.53 6.33L10.86 12L16.53 17.67Q17.66 18.8 16.53 19.93Q15.97 20.5 15.4 20.5Q14.83 20.5 14.27 19.93Z",
+  "punt-rechts": "M9.73 4.07L16.53 10.87Q17.66 12 16.53 13.13L9.73 19.93Q8.6 21.06 7.47 19.93Q6.9 19.37 6.9 18.8Q6.9 18.23 7.47 17.67L13.14 12L7.47 6.33Q6.34 5.2 7.47 4.07Q8.03 3.5 8.6 3.5Q9.17 3.5 9.73 4.07Z",
+  "downloaden": "M4 14.4L7.5 14.4L9.85 17.69Q10.1 18.06 10.47 18.31Q12.62 19.85 14.15 17.69L16.5 14.4L20 14.4C21.05 14.4 21.9 15.25 21.9 16.3L21.9 19C21.9 20.66 20.56 22 18.9 22L5.1 22C3.44 22 2.1 20.66 2.1 19L2.1 16.3C2.1 15.25 2.95 14.4 4 14.4ZM13.4 3.4L13.4 8.28L16.93 8.28Q17.88 8.28 17.88 9.23Q17.88 9.53 17.7 9.78L12.77 16.71Q12.22 17.48 11.45 16.93Q11.32 16.84 11.23 16.71L6.3 9.78Q5.75 9.01 6.52 8.46Q6.76 8.28 7.07 8.28L10.6 8.28L10.6 3.4Q10.6 2 12 2Q13.4 2 13.4 3.4Z",
+  "handleiding": "M7.05 2L17.9 2C18.85 2 19.62 2.77 19.62 3.71L19.62 17.81L7.43 17.81C6.85 17.81 6.38 18.28 6.38 18.86C6.38 19.44 6.85 19.9 7.43 19.9L19.62 19.9L19.62 20.76C19.62 21.45 19.06 22 18.38 22L7.05 22C5.57 22 4.38 20.81 4.38 19.33L4.38 4.67C4.38 3.19 5.57 2 7.05 2ZM13.33 9.24Q13.33 8.1 12.19 8.1Q11.05 8.1 11.05 9.24L11.05 13.71Q11.05 14.86 12.19 14.86Q13.33 14.86 13.33 13.71ZM10.86 5.81C10.86 6.55 11.45 7.14 12.19 7.14C12.93 7.14 13.52 6.55 13.52 5.81C13.52 5.07 12.93 4.48 12.19 4.48C11.45 4.48 10.86 5.07 10.86 5.81Z",
+  "prullenbak": "M4.95 8.57L19.05 8.57Q19.24 8.57 19.24 8.76Q19.24 8.77 19.24 8.78L18.38 19.54Q18.19 22.01 15.71 22L8.29 22Q5.81 22.01 5.62 19.54L4.76 8.78Q4.75 8.68 4.8 8.63Q4.84 8.58 4.94 8.57Q4.94 8.57 4.95 8.57ZM10.19 2L13.81 2C14.76 2 15.52 2.77 15.52 3.71L15.52 4.29L19.38 4.29C20.14 4.29 20.76 4.9 20.76 5.67C20.76 6.43 20.14 7.05 19.38 7.05L4.62 7.05C3.86 7.05 3.24 6.43 3.24 5.67C3.24 4.9 3.86 4.29 4.62 4.29L8.48 4.29L8.48 3.71C8.48 2.77 9.24 2 10.19 2ZM10.76 12.19Q10.76 11.24 9.81 11.24Q8.86 11.24 8.86 12.19L8.86 17.9Q8.86 18.86 9.81 18.86Q10.76 18.86 10.76 17.9ZM15.14 12.19Q15.14 11.24 14.19 11.24Q13.24 11.24 13.24 12.19L13.24 17.9Q13.24 18.86 14.19 18.86Q15.14 18.86 15.14 17.9Z",
+  "kopieren": "M11 8L19 8C20.66 8 22 9.34 22 11L22 19C22 20.66 20.66 22 19 22L11 22C9.34 22 8 20.66 8 19L8 11C8 9.34 9.34 8 11 8ZM5 2L13 2C14.66 2 16 3.34 16 5L16 6.2L10.8 6.2C8.26 6.2 6.2 8.26 6.2 10.8L6.2 16L5 16C3.34 16 2 14.66 2 13L2 5C2 3.34 3.34 2 5 2Z",
+  "tonen": "M12 4.75C16.77 4.75 20.11 7.9 21.73 10.95C22.09 11.6 22.09 12.4 21.73 13.05C20.11 16.1 16.77 19.25 12 19.25C7.23 19.25 3.89 16.1 2.27 13.05C1.91 12.4 1.91 11.6 2.27 10.95C3.89 7.9 7.23 4.75 12 4.75ZM7.52 12C7.52 14.48 9.52 16.48 12 16.48C14.48 16.48 16.48 14.48 16.48 12C16.48 9.52 14.48 7.52 12 7.52C9.52 7.52 7.52 9.52 7.52 12ZM9.61 12C9.61 10.68 10.68 9.61 12 9.61C13.32 9.61 14.39 10.68 14.39 12C14.39 13.32 13.32 14.39 12 14.39C10.68 14.39 9.61 13.32 9.61 12Z",
+  "bericht": "M12.03 2C16.2 2.02 19.93 4.62 21.37 8.54C22.82 12.45 21.68 16.86 18.51 19.58C15.35 22.3 10.83 22.77 7.17 20.76L3.27 21.9C2.95 21.98 2.61 21.88 2.38 21.65C2.15 21.42 2.05 21.08 2.12 20.76L3.27 16.86C1.54 13.76 1.59 9.98 3.39 6.92C5.2 3.86 8.48 1.99 12.03 2ZM15.08 12C15.08 12.79 15.72 13.43 16.51 13.43C17.29 13.43 17.93 12.79 17.93 12C17.93 11.21 17.29 10.57 16.51 10.57C15.72 10.57 15.08 11.21 15.08 12ZM6.12 12C6.12 12.79 6.76 13.43 7.55 13.43C8.34 13.43 8.98 12.79 8.98 12C8.98 11.21 8.34 10.57 7.55 10.57C6.76 10.57 6.12 11.21 6.12 12ZM10.6 12C10.6 12.79 11.24 13.43 12.03 13.43C12.82 13.43 13.46 12.79 13.46 12C13.46 11.21 12.82 10.57 12.03 10.57C11.24 10.57 10.6 11.21 10.6 12Z",
+  "gebruikers": "M2 19.21L2 17.91C2 15.15 4.24 12.91 7 12.91L10.34 12.91C13.11 12.91 15.35 15.15 15.35 17.91L15.35 19.21C15.35 19.88 14.81 20.41 14.14 20.41L3.2 20.41C2.54 20.41 2 19.88 2 19.21ZM4.87 7.53C4.87 5.43 6.57 3.73 8.67 3.73C10.77 3.73 12.47 5.43 12.47 7.53C12.47 9.63 10.77 11.33 8.67 11.33C6.57 11.33 4.87 9.63 4.87 7.53ZM16.76 18.22L16.76 17.91Q16.76 15.25 14.88 13.37Q13.99 12.48 12.92 12.01C13.46 11.77 14.05 11.64 14.68 11.64L17.61 11.64C20.03 11.64 22 13.6 22 16.03L22 17.17C22 17.75 21.53 18.22 20.94 18.22ZM13.65 9.14Q13.89 8.38 13.89 7.53Q13.89 6.22 13.33 5.14C13.92 4.2 14.96 3.59 16.14 3.59C17.99 3.59 19.48 5.08 19.48 6.92C19.48 8.76 17.99 10.25 16.14 10.25C15.15 10.25 14.26 9.82 13.65 9.14Z",
+  "pen": "M13.33 5.92L18.08 10.67Q18.22 10.82 18.08 10.96L8.65 20.39Q8.61 20.43 8.56 20.44L3.31 21.95Q2.73 22.12 2.31 21.69Q1.88 21.27 2.05 20.69L3.56 15.44Q3.57 15.39 3.61 15.35L13.04 5.92Q13.18 5.78 13.33 5.92ZM19.3 2.54L21.46 4.7C22.18 5.41 22.18 6.57 21.46 7.29L20.6 8.15C19.88 8.87 18.72 8.87 18.01 8.15L15.85 5.99C15.13 5.28 15.13 4.12 15.85 3.4L16.71 2.54C17.43 1.82 18.59 1.82 19.3 2.54Z",
+  "plus": "M13.6 4L13.6 10.4L20 10.4Q21.6 10.4 21.6 12Q21.6 13.6 20 13.6L13.6 13.6L13.6 20Q13.6 21.6 12 21.6Q10.4 21.6 10.4 20L10.4 13.6L4 13.6Q2.4 13.6 2.4 12Q2.4 10.4 4 10.4L10.4 10.4L10.4 4Q10.4 2.4 12 2.4Q13.6 2.4 13.6 4Z",
+  "vinkje": "M5.13 11.32L9.26 15.45L18.83 5.16Q19.92 3.99 21.09 5.08Q21.68 5.62 21.7 6.19Q21.72 6.75 21.17 7.34L10.47 18.84Q10.45 18.86 10.43 18.88Q9.3 20.01 8.17 18.88L2.87 13.58Q2.3 13.02 2.3 12.45Q2.3 11.88 2.87 11.32Q4 10.19 5.13 11.32Z",
+  "koppeling": "M3.43 13.65L6.44 10.65C6.86 10.23 7.33 9.9 7.84 9.67Q7.83 9.78 7.83 9.9Q7.83 10.42 7.91 10.91L9.2 12.21C8.93 12.31 8.68 12.46 8.47 12.68L5.46 15.68C4.67 16.47 4.67 17.75 5.46 18.54C6.25 19.33 7.53 19.33 8.32 18.54L11.32 15.53C12.11 14.74 12.11 13.47 11.32 12.68L10.65 13.35C8.74 11.44 8.74 8.35 10.65 6.44L13.65 3.43C15.56 1.52 18.66 1.52 20.57 3.43C22.48 5.34 22.48 8.44 20.57 10.35L17.56 13.35C17.14 13.77 16.67 14.1 16.16 14.33Q16.17 14.22 16.17 14.1Q16.17 13.58 16.09 13.09L14.8 11.79C15.07 11.69 15.32 11.54 15.53 11.32L18.54 8.32C19.33 7.53 19.33 6.25 18.54 5.46C17.75 4.67 16.47 4.67 15.68 5.46L12.68 8.47C11.89 9.26 11.89 10.53 12.68 11.32L13.35 10.65C15.26 12.56 15.26 15.65 13.35 17.56L10.35 20.57C8.44 22.48 5.34 22.48 3.43 20.57C1.52 18.66 1.52 15.56 3.43 13.65Z",
+  "blokkeren": "M2 12C2 6.48 6.48 2 12 2C17.52 2 22 6.48 22 12C22 17.52 17.52 22 12 22C6.48 22 2 17.52 2 12ZM17.94 15.89C18.67 14.77 19.1 13.44 19.1 12C19.1 8.08 15.92 4.9 12 4.9C10.56 4.9 9.23 5.33 8.11 6.06L17.94 15.89ZM4.9 12C4.9 15.92 8.08 19.1 12 19.1C13.44 19.1 14.77 18.67 15.89 17.94L6.06 8.11C5.33 9.23 4.9 10.56 4.9 12Z",
+  "punt-omlaag": "M19.93 9.73L13.13 16.53Q12 17.66 10.87 16.53L4.07 9.73Q2.94 8.6 4.07 7.47Q4.63 6.9 5.2 6.9Q5.77 6.9 6.33 7.47L12 13.14L17.67 7.47Q18.8 6.34 19.93 7.47Q20.5 8.03 20.5 8.6Q20.5 9.17 19.93 9.73Z",
+  "vernieuwen": "M12.14 6.39Q9.66 6.38 7.82 8.06Q5.99 9.73 5.76 12.2Q5.53 14.67 7.03 16.65Q8.53 18.63 10.97 19.08Q13.41 19.53 15.52 18.22Q17.63 16.9 18.29 14.51Q18.48 13.84 18.91 13.59Q19.35 13.35 20.02 13.54Q21.37 13.92 20.99 15.26Q20.03 18.7 17 20.59Q13.97 22.48 10.46 21.84Q6.95 21.19 4.8 18.34Q2.64 15.5 2.97 11.94Q3.3 8.39 5.94 5.99Q8.57 3.58 12.14 3.59L12.14 2.99C12.14 2.29 12.84 1.79 13.54 2.09L19.14 4.89C19.94 5.29 19.94 6.39 19.14 6.79L13.54 9.59C12.84 9.89 12.14 9.39 12.14 8.69L12.14 6.39Z",
+  "afspelen": "M6.6 6.3c0-1.2 1.3-1.9 2.3-1.3l10 6.4c1 .6 1 2 0 2.6l-10 6.4c-1 .6-2.3-.1-2.3-1.3z",
+  "pauze": "M7.1 4h1.4a1.6 1.6 0 0 1 1.6 1.6v12.8a1.6 1.6 0 0 1-1.6 1.6h-1.4a1.6 1.6 0 0 1-1.6-1.6v-12.8a1.6 1.6 0 0 1 1.6-1.6zM15.5 4h1.4a1.6 1.6 0 0 1 1.6 1.6v12.8a1.6 1.6 0 0 1-1.6 1.6h-1.4a1.6 1.6 0 0 1-1.6-1.6v-12.8a1.6 1.6 0 0 1 1.6-1.6z",
+  "volgende": "M4 6.2c0-1.1 1.2-1.8 2.2-1.2l9 5.8c.9.6.9 1.9 0 2.5l-9 5.8C5.2 19.7 4 19 4 17.9zM17.9 4.6h0.8a1.5 1.5 0 0 1 1.5 1.5v11.8a1.5 1.5 0 0 1-1.5 1.5h-0.8a1.5 1.5 0 0 1-1.5-1.5v-11.8a1.5 1.5 0 0 1 1.5-1.5z",
+  "vorige": "M20 6.2c0-1.1-1.2-1.8-2.2-1.2l-9 5.8c-.9.6-.9 1.9 0 2.5l9 5.8c1 .6 2.2-.1 2.2-1.2zM5.3 4.6h0.8a1.5 1.5 0 0 1 1.5 1.5v11.8a1.5 1.5 0 0 1-1.5 1.5h-0.8a1.5 1.5 0 0 1-1.5-1.5v-11.8a1.5 1.5 0 0 1 1.5-1.5z",
+};
+const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${ICOON[n]}"/></svg>`;
+// Raleway zit in de koppeling zelf, zo klopt het lettertype ook in een Home Assistant zonder het Btechnics-thema
+const letters = () => {
+  if (!window.FontFace || !document.fonts || [...document.fonts].some((f) => /^"?Btechnics Raleway"?$/.test(f.family))) return;
+  for (const w of [400, 600, 700, 800]) document.fonts.add(new FontFace("Btechnics Raleway", `url(/btechnics_vigi_static/fonts/raleway-${w}.woff2) format("woff2")`, { weight: String(w), display: "swap" }));
+};
 
 // Soort beeld uit de kop van een mp4 (avcC of hvcC), zoals MediaSource het wil horen. null = kop nog niet volledig.
 const mins = (s) => { const n = Math.max(1, Math.round(s / 60)); return n < 2 ? "1 minuut" : n + " minuten"; };
@@ -80,6 +111,7 @@ class BtechnicsVigiCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    this.toggleAttribute("donker", !!(hass.themes && hass.themes.darkMode));
     if (first) this._init();
     else if (this._tab === "live") this._updateLive();
   }
@@ -93,6 +125,7 @@ class BtechnicsVigiCard extends HTMLElement {
 
   async _init() {
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    letters();
     this._stopTimers();
     // links en codes blijven in dit tabblad staan als HA de pagina opnieuw opbouwt: de server kent ze niet meer
     if (!this._dosKeys) {
@@ -160,11 +193,11 @@ class BtechnicsVigiCard extends HTMLElement {
     const r = this.shadowRoot;
     const tabs = [["live", "Live"]].concat(this._admin ? [["rec", "Opnames"], ["dos", "Dossiers"]] : []);
     r.innerHTML = `<style>${CSS}</style><ha-card>
-      <div class="top"><div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${this._tab === k ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
-      <span class="topr"><button class="helpb ${this._help ? "on" : ""}" id="helpb" title="Handleiding">? Handleiding</button><span class="ver">Btechnics VIGI ${VIGI_VERSION}</span></span></div>
+      <div class="top"><div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${this._tab === k ? "on" : ""}" data-tab="${k}" aria-pressed="${this._tab === k}">${l}</button>`).join("")}</div>
+      <span class="topr"><button class="helpb ${this._help ? "on" : ""}" id="helpb" aria-label="Handleiding" title="Handleiding">${ic("handleiding")}<span>Handleiding</span></button><span class="ver">Btechnics VIGI ${VIGI_VERSION}</span></span></div>
       ${this._help ? `<div class="help">${HELP(this._admin)}</div>` : ""}
       ${this._err ? `<div class="err">${esc(this._err)}</div>` : ""}
-      <div id="body">${this._ready ? "" : `<div class="empty">Laden…</div>`}</div></ha-card>`;
+      <div id="body" class="b-${this._tab}">${this._ready ? "" : `<div class="empty">Laden…</div>`}</div></ha-card>`;
     r.getElementById("helpb").addEventListener("click", () => {
       this._help = !this._help;
       const h = r.querySelector(".help");
@@ -200,12 +233,12 @@ class BtechnicsVigiCard extends HTMLElement {
 
   /* ---- namen van de camera's (vraag Matthias 23/12/2026) ---- */
   _renderNames(body) {
-    body.innerHTML = `<form class="dform nform" novalidate><b>Namen van de camera's</b>
+    body.innerHTML = `<form class="dform nform" novalidate><h3>Namen van de camera's</h3>
       <div class="sub">Deze namen komen overal terug: hier, bij de opnames, in de dossiers, bij de kijkers en in de sensoren.</div>
       ${this._channels.map((c) => `<div class="nrow tile" data-ch="${c.channel}"><div class="img"><img alt=""><span class="off"></span></div>
         <label>Kanaal ${c.channel}, ${esc(c.model || "")}<input name="n${c.channel}" maxlength="40" value="${esc(c.name === c.model ? "" : c.name)}" placeholder="Bijvoorbeeld: café toog"></label></div>`).join("")}
       <div class="err" id="nerr" role="alert" hidden></div>
-      <div class="drow"><button class="prim" type="submit">Bewaren</button><button class="nav" type="button" id="nweg">Annuleren</button></div></form>`;
+      <div class="drow"><button class="prim" type="submit">Namen bewaren</button><button class="nav" type="button" id="nweg">Annuleren</button></div></form>`;
     const f = body.querySelector("form");
     body.querySelector("#nweg").addEventListener("click", () => { this._names = false; this._renderLive(); });
     f.addEventListener("submit", async (e) => {
@@ -232,11 +265,11 @@ class BtechnicsVigiCard extends HTMLElement {
     body.innerHTML = `<div class="grid">${chs.map((c) => `
       <button class="tile ${c.online ? "" : "unavail"}" data-ch="${c.channel}">
         <div class="img"><img alt=""><span class="off">${c.online ? "Laden…" : "Niet bereikbaar"}</span></div>
-        <div class="cap"><span class="dot"></span><b>${esc(c.name)}</b><span class="ch">kanaal ${c.channel}</span></div>
+        <div class="cap"><i class="sti ${c.online ? "" : "fout"}"></i><b>${esc(c.name)}</b><span class="sub">Kanaal ${c.channel}</span></div>
       </button>`).join("")}</div>
       <div class="hint">Beelden vernieuwen om de 4 seconden zolang ze zichtbaar zijn. Klik op een camera voor live beeld.</div>
-      <button class="nav" id="nknop">Camera's een naam geven</button>
-      <div class="modal" id="modal" hidden><div class="mbox"><div class="mhead"><b id="mtitle"></b><button class="x" id="mclose" title="Sluiten">✕</button></div><div class="vbox" id="mlive"></div></div></div>`;
+      <button class="nav" id="nknop">${ic("pen")}Camera's een naam geven</button>
+      <div class="modal" id="modal" hidden><div class="mbox"><div class="mhead"><b id="mtitle"></b><button class="nav" id="mclose">${ic("kruis")}Sluiten</button></div><div class="vbox" id="mlive"></div></div></div>`;
     body.querySelectorAll(".tile").forEach((t) => t.addEventListener("click", () => this._openLive(+t.dataset.ch)));
     body.querySelector("#nknop").addEventListener("click", () => { this._names = true; this._renderLive(); });
     body.querySelector("#mclose").addEventListener("click", () => this._closeLive());
@@ -451,13 +484,13 @@ class BtechnicsVigiCard extends HTMLElement {
     if (this._dosList) return this._drawContacts(body);
     if (cur) return this._drawDosOne(body, cur);
     body.innerHTML = `<div class="dhead"><div class="sub">Laat barverantwoordelijken een tijdsvenster bekijken via een persoonlijke link, zonder download.</div>
-      <div class="drow"><button class="nav" id="dlijst">Kijkerslijst</button><button class="prim" id="dnew">Nieuw dossier</button></div></div>
+      <div class="drow"><button class="nav" id="dlijst">${ic("gebruikers")}Kijkerslijst</button><button class="prim" id="dnew">${ic("plus")}Nieuw dossier</button></div></div>
       <div class="dlist">${(this._dos || []).map((s) => `<button class="ditem" data-id="${esc(s.id)}"><b>${esc(s.title)}</b>
-        <span class="sub">${esc(this._dosWin(s))}</span><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span>
+        <span class="sub">${esc(this._dosWin(s))}</span><span class="dst ${this._dosSoort(s)}">${esc(this._dosState(s))}</span>
         <span class="sub">${s.viewers.length} ${s.viewers.length === 1 ? "kijker" : "kijkers"}, ${s.moments.length} ${s.moments.length === 1 ? "aanduiding" : "aanduidingen"}</span></button>`).join("")
         || `<div class="empty">Nog geen dossiers.</div>`}</div>
       ${this._disk ? `<div class="sub" id="ddisk">Schijf: dossiers nemen ${(this._disk.used / 1e6).toFixed(0)} MB in, ${(this._disk.free / 1e9).toFixed(1).replace(".", ",")} GB is vrij. Samen maximaal 12 GB, en er blijft altijd 10 GB vrij. Na stoppen of vervallen worden de beelden gewist.</div>` : ""}
-      <details id="dreg"><summary>Logboek van alle raadplegingen</summary><div class="rlist"></div></details>`;
+      <details id="dreg"><summary>${ic("punt-omlaag")}Logboek van alle raadplegingen</summary><div class="rlist"></div></details>`;
     this._bindReg(body);
     body.querySelector("#dlijst").addEventListener("click", () => { this._dosList = true; this._drawDos(); });
     body.querySelector("#dnew").addEventListener("click", () => { this._dosNew = true; this._drawDos(); });
@@ -481,7 +514,8 @@ class BtechnicsVigiCard extends HTMLElement {
   }
 
   _dayOf(sec) { const p = tzParts(sec * 1000, this._tz); return `${p.y}${pad(p.mo)}${pad(p.d)}`; }
-  _dosWin(s) { return `${dayLabel(this._dayOf(s.start), true)}, ${hm(s.start, this._tz)} tot ${hm(s.end, this._tz)} · ${s.channels.map((c) => c.name).join(", ")}`; }
+  _dosTijd(s) { return `${dayLabel(this._dayOf(s.start), true)}, ${hm(s.start, this._tz)} tot ${hm(s.end, this._tz)}`; }
+  _dosWin(s) { return `${this._dosTijd(s)}, ${s.channels.map((c) => c.name).join(", ")}`; }
   _when(sec) { return `${dayLabel(this._dayOf(sec))} ${hm(sec, this._tz)}`; }
   _dosState(s) {
     if (!s.open) return s.state === "gestopt" ? "Gestopt" : "Vervallen";
@@ -489,6 +523,8 @@ class BtechnicsVigiCard extends HTMLElement {
     if (p.state === "bezig") return `Klaarzetten ${p.total ? Math.round((p.done / p.total) * 100) : 0} %`;
     return p.state === "klaar" ? "Klaar" : "Probleem";
   }
+
+  _dosSoort(s) { return !s.open || s.prep.state === "bezig" ? "" : s.prep.state === "klaar" ? "gelukt" : "fout"; }
 
   _drawDosNew(body) {
     const d = this._sel.day, iso = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
@@ -498,7 +534,7 @@ class BtechnicsVigiCard extends HTMLElement {
       <label>Reden, enkel voor jou en voor het register<textarea name="reason" maxlength="300" minlength="5" required></textarea></label>
       <div class="dcols"><label>Dag<input type="date" name="day" value="${iso}" min="${oldestStr(this._tz).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")}" max="${todayStr(this._tz).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")}" required></label>
         <label>Van<input type="time" name="from" value="23:00" required></label><label>Tot<input type="time" name="to" value="03:00" required></label>
-        <label>Vermoedelijk uur<input type="time" name="hint"></label></div>
+        <label><span>Vermoedelijk uur <span class="op">(optioneel)</span></span><input type="time" name="hint"></label></div>
       <div class="sub" id="dwin"></div>
       <fieldset><legend>Camera's</legend>${(this._channels || []).map((c) => `<label class="chk"><input type="checkbox" name="ch" value="${c.channel}"> ${esc(c.name)}</label>`).join("")}</fieldset>
       ${this._contacts.length ? `<fieldset><legend>Kijkers uit je lijst</legend>${this._contacts.map((c) => `<label class="chk"><input type="checkbox" name="ct" value="${esc(c.id)}"> ${esc(c.name)}</label>`).join("")}</fieldset>` : ""}
@@ -547,12 +583,12 @@ class BtechnicsVigiCard extends HTMLElement {
   /* ---- vaste kijkerslijst (vraag Matthias 23/12/2026) ---- */
   _drawContacts(body) {
     const nr = (p) => p.startsWith("32") ? `0${p.slice(2, 5)} ${p.slice(5, 7)} ${p.slice(7, 9)} ${p.slice(9)}` : "+" + p;
-    const row = (c) => `<form class="drow crow" data-id="${esc(c ? c.id : "")}"><input name="name" maxlength="60" required placeholder="Naam" aria-label="Naam" value="${esc(c ? c.name : "")}">
-      <input name="phone" type="tel" required placeholder="Gsm, bv. 0470 12 34 56" aria-label="Gsm-nummer" value="${esc(c ? nr(c.phone) : "")}">
-      <button class="nav" type="submit">${c ? "Bewaren" : "Toevoegen"}</button>${c ? `<button class="nav" type="button" data-weg>Verwijderen</button>` : ""}</form>`;
-    body.innerHTML = `<div class="dhead"><button class="nav" id="dback">‹ Alle dossiers</button></div><h3>Kijkerslijst</h3>
+    const row = (c) => `<form class="drow crow" data-id="${esc(c ? c.id : "")}"><label class="veld">Naam<input name="name" maxlength="60" required value="${esc(c ? c.name : "")}"></label>
+      <label class="veld">Gsm-nummer<input name="phone" type="tel" required placeholder="0470 12 34 56" value="${esc(c ? nr(c.phone) : "")}"></label>
+      <button class="${c ? "nav" : "prim"}" type="submit">${c ? "Bewaren" : "Kijker toevoegen"}</button>${c ? `<button class="nav weg" type="button" data-weg>Verwijderen</button>` : ""}</form>`;
+    body.innerHTML = `<div class="dhead"><button class="nav" id="dback">${ic("punt-links")}Alle dossiers</button></div><h3>Kijkerslijst</h3>
       <div class="sub">Deze mensen kan je bij een dossier aanvinken. Ze krijgen hun link via WhatsApp. Enkel eigen personeel van Trefpunt (camerawet, art. 9).</div>
-      <div class="vlist clijst">${this._contacts.map(row).join("") || `<div class="sub">Nog niemand in de lijst.</div>`}</div><h4>Iemand toevoegen</h4>${row(null)}<div class="err" id="cerr" role="alert"></div>`;
+      <div class="vlist clijst">${this._contacts.map(row).join("") || `<div class="sub">Nog niemand in de lijst.</div>`}</div><h3 class="kop3">Iemand toevoegen</h3>${row(null)}<div class="err" id="cerr" role="alert"></div>`;
     const doe = async (m) => {
       try { this._contacts = (await this._hass.callWS({ type: "btechnics_vigi/contacts", ...m })).contacts; this._drawContacts(body); return true; }
       catch (e) { body.querySelector("#cerr").textContent = e.message || e.code; return false; }
@@ -561,7 +597,7 @@ class BtechnicsVigiCard extends HTMLElement {
     body.querySelectorAll(".crow").forEach((f) => {
       f.addEventListener("submit", (e) => { e.preventDefault(); doe({ action: "set", name: f.name.value, phone: f.phone.value, ...(f.dataset.id ? { contact: f.dataset.id } : {}) }); });
       const w = f.querySelector("[data-weg]");
-      if (w) w.addEventListener("click", () => { if (!w._sure) { w._sure = true; w.textContent = "Zeker? Klik nog eens"; setTimeout(() => { w._sure = false; w.textContent = "Verwijderen"; }, 4000); return; } doe({ action: "delete", contact: f.dataset.id }); });
+      if (w) w.addEventListener("click", () => { if (!w._sure) { w._sure = true; w.classList.add("zeker"); w.textContent = "Zeker? Klik nog eens"; setTimeout(() => { w._sure = false; w.classList.remove("zeker"); w.textContent = "Verwijderen"; }, 4000); return; } doe({ action: "delete", contact: f.dataset.id }); });
     });
   }
 
@@ -583,31 +619,32 @@ class BtechnicsVigiCard extends HTMLElement {
     // aanduidingen van verschillende kijkers binnen 30 s op dezelfde camera horen samen
     const same = (m) => new Set(ms.filter((x) => x.channel === m.channel && Math.abs(x.ts - m.ts) <= 30).map((x) => x.viewer)).size;
     const extra = this._contacts.filter((c) => !s.viewers.some((v) => v.name === c.name));
-    body.innerHTML = `<div class="dhead"><button class="nav" id="dback">‹ Alle dossiers</button><span class="dst ${s.open ? "" : "uit"}">${esc(this._dosState(s))}</span></div>
-      <div class="dhead"><h3>${esc(s.title)}</h3>${s.open ? `<button class="prim" id="dzien">Bekijken zoals een kijker</button>` : ""}</div><div class="sub">${esc(this._dosWin(s))}</div><div class="sub">Reden: ${esc(s.reason)}</div>
-      <div class="sub">${s.open ? `Geldig tot ${this._when(s.expires)}, ${p.total ? `${mins(p.done)} van ${mins(p.total)} beeld binnen` : "beelden zoeken"}${p.state === "bezig" && p.total ? `, volledig over ongeveer ${mins((p.total - p.done) / 3)}. Kijken kan al` : ""}` : `Gesloten op ${this._when(s.closed || s.expires)}, de beelden zijn gewist`}</div>
-      ${s.open && p.error ? `<div class="err">${esc(p.error)} ${p.state !== "bezig" ? `<button class="nav" id="dagain">Opnieuw proberen</button>` : ""}</div>` : ""}
-      ${s.unsure ? `<div class="err">Let op: het zomer- of winteruur wisselde sinds deze opname. Het uur bij de beelden kan een uur verschillen, reken er niet blind op.</div>` : ""}
-      <h4>Aangeduide momenten</h4>
+    body.innerHTML = `<div class="dhead"><button class="nav" id="dback">${ic("punt-links")}Alle dossiers</button><span class="dst ${this._dosSoort(s)}">${esc(this._dosState(s))}</span></div>
+      <div class="dhead"><h2>${esc(s.title)}</h2>${s.open ? `<button class="prim" id="dzien">${ic("tonen")}Bekijken zoals een kijker</button>` : ""}</div><dl class="feiten"><dt>Venster</dt><dd>${esc(this._dosTijd(s))}</dd><dt>Camera's</dt><dd>${esc(s.channels.map((c) => c.name).join(", "))}</dd><dt>Reden</dt><dd>${esc(s.reason)}</dd>
+        <dt>Links</dt><dd>${s.open ? `Geldig tot ${this._when(s.expires)}` : `Gesloten op ${this._when(s.closed || s.expires)}, de beelden zijn gewist`}</dd>
+        ${s.open ? `<dt>Beelden</dt><dd>${p.total ? `${mins(p.done)} van ${mins(p.total)} binnen` : "Beelden zoeken"}${p.state === "bezig" && p.total ? `, volledig over ongeveer ${mins((p.total - p.done) / 3)}. Kijken kan al.` : ""}</dd>` : ""}</dl>
+      ${s.open && p.error ? `<div class="err">${esc(p.error)} ${p.state !== "bezig" ? `<button class="nav" id="dagain">${ic("vernieuwen")}Opnieuw proberen</button>` : ""}</div>` : ""}
+      ${s.unsure ? `<div class="st">Let op: het zomer- of winteruur wisselde sinds deze opname. Het uur bij de beelden kan een uur verschillen, reken er niet blind op.</div>` : ""}
+      <h3 class="kop3">Aangeduide momenten</h3>
       <div class="mlist">${ms.map((m) => `<div class="mom" data-id="${esc(m.id)}"><div class="mimg"><img alt="" hidden>${m.x != null ? `<i style="left:${m.x * 100}%;top:${m.y * 100}%"></i>` : ""}</div>
         <div><b>${hms(m.ts, this._tz)}</b> ${esc((s.channels.find((c) => c.channel === m.channel) || {}).name)}<div class="sub">${esc(m.name)}${same(m) > 1 ? `, door ${same(m)} kijkers aangeduid` : ""}${m.fixed ? ", uur rechtgezet" : ""}</div>
-        <div class="note">${esc(m.note)}</div><button class="nav mplay">Video bekijken</button></div></div>`).join("") || `<div class="sub">Nog niets aangeduid.</div>`}</div>
-      <h4>Kijkers</h4>
-      ${wacht.length ? (this._wa ? `<form class="paneel" id="dwa"><b>Link versturen via WhatsApp</b><div class="sub">Naar ${esc(wacht.map((v) => v.name).join(", "))}. Iedereen krijgt een eigen link. De code komt pas als ze de link openen.</div>
+        <div class="note">${esc(m.note)}</div><button class="nav mplay">${ic("afspelen")}Video bekijken</button></div></div>`).join("") || `<div class="sub">Nog niets aangeduid.</div>`}</div>
+      <h3 class="kop3">Kijkers</h3>
+      ${wacht.length ? (this._wa ? `<form class="paneel" id="dwa"><h3>Link versturen via WhatsApp</h3><div class="sub">Naar ${esc(wacht.map((v) => v.name).join(", "))}. Iedereen krijgt een eigen link. De code komt pas als ze de link openen.</div>
         <label>Bericht<textarea name="intro" rows="2" maxlength="500">${esc(this._intro)}</textarea></label>
         <div class="sub">Daarna volgen de link, tot wanneer hij werkt en de vraag om hem niet door te sturen.</div>
-        <div class="drow"><button class="prim" type="submit">Versturen naar ${wacht.length} ${wacht.length === 1 ? "kijker" : "kijkers"}</button></div></form>`
-        : `<div class="err">WhatsApp is nu niet beschikbaar in Home Assistant. Kopieer de links en codes hieronder.</div>`) : ""}
-      ${s.open && s.viewers.some((v) => keys[v.id]) ? `<div class="keywarn">Kopieer de links en codes nu, na het sluiten van dit tabblad zijn ze weg. Stuur de code apart van de link.</div>` : ""}
+        <div class="drow"><button class="prim" type="submit">${ic("bericht")}Versturen naar ${wacht.length} ${wacht.length === 1 ? "kijker" : "kijkers"}</button></div></form>`
+        : `<div class="st">WhatsApp is nu niet beschikbaar in Home Assistant. Kopieer de links en codes hieronder.</div>`) : ""}
+      ${s.open && s.viewers.some((v) => keys[v.id]) ? `<div class="st">Kopieer de links en codes nu, na het sluiten van dit tabblad zijn ze weg. Stuur de code apart van de link.</div>` : ""}
       <div class="vlist">${s.viewers.map((v) => `<div class="vw" data-id="${esc(v.id)}"><div class="vtop"><b>${esc(v.name)}</b><span class="sub">${esc(st(v))}</span></div>
         ${seen(v) ? `<div class="sub">${esc(seen(v))}</div>` : ""}
-        ${keys[v.id] && s.open && !v.revoked ? `<div class="keys"><code>${esc(keys[v.id].link)}</code><div class="drow"><button class="nav" data-copy="link">Link kopiëren</button><button class="nav" data-copy="code">Code ${esc(keys[v.id].code)} kopiëren</button></div></div>` : ""}
-        <div class="drow">${s.open ? `${v.wa && this._wa && (v.sent || v.device || v.revoked) ? `<button class="nav" data-act="send">Nieuwe link via WhatsApp</button>` : ""}<button class="nav" data-act="renew">Nieuwe link${v.wa ? " om te kopiëren" : ""}</button>${v.revoked ? "" : `<button class="nav" data-act="revoke">Toegang stoppen</button>`}` : ""}</div>
-        ${v.log.length ? `<details><summary>Logboek</summary>${v.log.slice(-40).reverse().map((l) => `<div class="sub">${esc(this._when(l[0]))} ${esc(l[1])}</div>`).join("")}</details>` : ""}</div>`).join("")}</div>
-      ${s.open ? `<form class="drow" id="dadd">${extra.length ? `<select name="contact" aria-label="Extra kijker uit je lijst"><option value="">Kies uit je lijst of typ een naam</option>${extra.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>` : ""}<input name="name" maxlength="60" placeholder="Naam van een extra kijker" aria-label="Naam van een extra kijker"><button class="nav" type="submit">Toevoegen</button></form>` : ""}
-      <details id="dreg"><summary>Logboek van dit dossier</summary><div class="rlist"></div></details>
+        ${keys[v.id] && s.open && !v.revoked ? `<div class="keys"><code>${esc(keys[v.id].link)}</code><div class="drow"><button class="nav" data-copy="link">${ic("kopieren")}<span>Link kopiëren</span></button><button class="nav" data-copy="code">${ic("kopieren")}<span>Code ${esc(keys[v.id].code)} kopiëren</span></button></div></div>` : ""}
+        <div class="drow">${s.open ? `${v.wa && this._wa && (v.sent || v.device || v.revoked) ? `<button class="nav" data-act="send">${ic("bericht")}Nieuwe link via WhatsApp</button>` : ""}<button class="nav" data-act="renew">${ic("koppeling")}Nieuwe link${v.wa ? " om te kopiëren" : ""}</button>${v.revoked ? "" : `<button class="nav weg" data-act="revoke">${ic("blokkeren")}Toegang stoppen</button>`}` : ""}</div>
+        ${v.log.length ? `<details><summary>${ic("punt-omlaag")}Logboek van ${esc(v.name)}</summary>${v.log.slice(-40).reverse().map((l) => `<div class="sub">${esc(this._when(l[0]))} ${esc(l[1])}</div>`).join("")}</details>` : ""}</div>`).join("")}</div>
+      ${s.open ? `<form class="drow" id="dadd">${extra.length ? `<label class="veld">Extra kijker uit je lijst<select name="contact"><option value="">Kies een naam</option>${extra.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></label>` : ""}<label class="veld">${extra.length ? "Of typ een naam" : "Naam van een extra kijker"}<input name="name" maxlength="60"></label><button class="nav" type="submit">${ic("plus")}Kijker toevoegen</button></form>` : ""}
+      <details id="dreg"><summary>${ic("punt-omlaag")}Logboek van dit dossier</summary><div class="rlist"></div></details>
       <div class="err" id="doerr" role="alert"></div>
-      <div class="drow dend">${s.open ? `<button class="nav" data-s="close">Dossier stoppen</button>` : `<button class="nav" data-s="delete">Verslag verwijderen</button>`}</div>`;
+      <div class="drow dend">${s.open ? `<button class="nav weg" data-s="close">${ic("blokkeren")}Dossier stoppen</button>` : `<button class="nav weg" data-s="delete">${ic("prullenbak")}Verslag verwijderen</button>`}</div>`;
     const $ = (q) => body.querySelector(q);
     const act = async (action, extra) => {
       try {
@@ -648,13 +685,13 @@ class BtechnicsVigiCard extends HTMLElement {
     }
     // stoppen en verwijderen kan niet ongedaan gemaakt worden: tweede klik bevestigt
     body.querySelectorAll("[data-s],[data-act]").forEach((b) => b.addEventListener("click", () => {
-      if (!b._sure) { b._sure = true; const t = b.textContent; b.textContent = b.dataset.s === "close" ? "Zeker? De foto's worden gewist" : "Zeker? Klik nog eens"; setTimeout(() => { b._sure = false; b.textContent = t; }, 4000); return; }
+      if (!b._sure) { b._sure = true; const t = b.innerHTML; b.classList.toggle("zeker", b.classList.contains("weg")); b.textContent = b.dataset.s === "close" ? "Zeker? De beelden worden gewist" : "Zeker? Klik nog eens"; setTimeout(() => { b._sure = false; b.classList.remove("zeker"); b.innerHTML = t; }, 4000); return; }
       if (b.dataset.s) act(b.dataset.s); else { const id = b.closest(".vw").dataset.id; if (b.dataset.act === "send") { delete this._dosKeys[id]; b.disabled = true; } act(b.dataset.act, { viewer: id, ...(b.dataset.act === "send" ? { intro: this._intro } : {}) }); }
     }));
     body.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
-      const txt = keys[b.closest(".vw").dataset.id][b.dataset.copy], t = b.textContent;
-      try { await navigator.clipboard.writeText(txt); b.textContent = "Gekopieerd"; } catch (e) { b.textContent = "Kopiëren lukt niet, selecteer de tekst"; }
-      setTimeout(() => { b.textContent = t; }, 2000);
+      const txt = keys[b.closest(".vw").dataset.id][b.dataset.copy], w = b.querySelector("span"), t = w.textContent;
+      try { await navigator.clipboard.writeText(txt); w.textContent = "Gekopieerd"; } catch (e) { w.textContent = "Kopiëren lukt niet, selecteer de tekst"; }
+      setTimeout(() => { w.textContent = t; }, 2000);
     }));
     body.querySelectorAll(".mom").forEach((el) => {
       const m = ms.find((x) => x.id === el.dataset.id);
@@ -704,20 +741,17 @@ class BtechnicsVigiCard extends HTMLElement {
           <div class="pieces" id="pieces"></div>
           <div class="evlist" id="evlist"></div>
           <div class="player" id="player" hidden>
-            <div class="phead"><b id="pclock"></b><span class="sub" id="pname"></span></div>
+            <div class="phead"><b id="pclock"></b><span class="sub" id="pname"></span><button class="nav" id="close">${ic("kruis")}Speler sluiten</button></div>
             <div class="vbox" id="vbox"><div class="status" id="pstatus"></div><div class="prog" id="prog" hidden><i></i></div></div>
             <div class="ctrl">
-              <button id="prev" title="Vorig stuk">⏮</button><button id="b10" title="10 s terug">−10 s</button>
-              <button id="pp" title="Afspelen of pauze (spatie)">⏯</button><button id="f10" title="10 s vooruit">+10 s</button>
-              <button id="next" title="Volgend stuk">⏭</button>
-              <span class="sep"></span>
-              <span class="speeds">${SPEEDS.map((s) => `<button class="sp ${s === this._speed ? "on" : ""}" data-s="${s}">${s}x</button>`).join("")}</span>
-              <span class="sep"></span>
-              <button id="fb" title="Beeld terug (pauze)">◀︎ beeld</button><button id="ff" title="Beeld vooruit (pauze)">beeld ▶︎</button>
+              <button id="prev" class="ic" title="Vorig stuk" aria-label="Vorig stuk">${ic("vorige")}</button><button id="b10" title="10 seconden terug">− 10 s</button>
+              <button id="pp" class="ic" title="Afspelen of pauze (spatie)" aria-label="Afspelen of pauze">${ic("afspelen")}</button><button id="f10" title="10 seconden verder">+ 10 s</button>
+              <button id="next" class="ic" title="Volgend stuk" aria-label="Volgend stuk">${ic("volgende")}</button>
+              <span class="speeds">${SPEEDS.map((s) => `<button class="sp ${s === this._speed ? "on" : ""}" data-s="${s}">${String(s).replace(".", ",")}x</button>`).join("")}</span>
+              <button id="fb" title="Eén beeld terug, op pauze">${ic("punt-links")}Beeld</button><button id="ff" title="Eén beeld verder, op pauze">Beeld${ic("punt-rechts")}</button>
               <span class="grow"></span>
               <label class="auto"><input type="checkbox" id="auto" ${this._auto ? "checked" : ""}> Automatisch verder</label>
-              <button id="dl" class="dl" disabled title="Download als mp4 (komt in het logboek)">⬇ Download</button>
-              <button id="close" title="Speler sluiten">Sluiten</button>
+              <button id="dl" class="dl" disabled title="Download als mp4 (komt in het logboek)">${ic("downloaden")}<span>Downloaden</span></button>
             </div>
             <div class="sub" id="pnote"></div>
           </div>
@@ -781,8 +815,8 @@ class BtechnicsVigiCard extends HTMLElement {
     }
     const canPrev = `${y}${pad(m)}` > oldest.slice(0, 6);
     const canNext = `${y}${pad(m)}` < today.slice(0, 6);
-    el.innerHTML = `<div class="calhead"><button class="nav" id="cprev" title="Vorige maand" ${canPrev ? "" : "disabled"}>‹</button><b>${MAAND[m - 1]} ${y}</b>
-      <button class="nav" id="cnext" title="Volgende maand" ${canNext ? "" : "disabled"}>›</button></div>
+    el.innerHTML = `<div class="calhead"><button class="nav ic" id="cprev" title="Vorige maand" aria-label="Vorige maand" ${canPrev ? "" : "disabled"}>${ic("punt-links")}</button><b>${MAAND[m - 1]} ${y}</b>
+      <button class="nav ic" id="cnext" title="Volgende maand" aria-label="Volgende maand" ${canNext ? "" : "disabled"}>${ic("punt-rechts")}</button></div>
       <div class="calgrid">${DAG.map((d) => `<span class="dn">${d}</span>`).join("")}${cells}</div>
       <div class="calfoot"><span><i class="lg"></i> opnames</span><button class="link" id="ctoday">Vandaag</button></div>`;
     el.querySelectorAll(".cd").forEach((b) => b.addEventListener("click", () => {
@@ -885,7 +919,7 @@ class BtechnicsVigiCard extends HTMLElement {
     const $ = (id) => this.shadowRoot.getElementById(id);
     if (!$("dtitle")) return;
     const segs = this._segs || [];
-    $("dtitle").textContent = `${this._chName(this._sel.channel)} · ${dayLabel(this._sel.day, true)}`;
+    $("dtitle").textContent = `${this._chName(this._sel.channel)}, ${dayLabel(this._sel.day, true)}`;
     const tot = segs.reduce((a, s) => a + (s.end - s.start), 0);
     $("dinfo").textContent = msg || (segs.length ? `${segs.length} ${segs.length === 1 ? "stuk" : "stukken"}, samen ${dur(tot)} opgenomen` : "Geen opnames op deze dag.");
     // uren: hoeveel van elk uur is opgenomen
@@ -913,7 +947,7 @@ class BtechnicsVigiCard extends HTMLElement {
     const [a, b] = this._range(), L = b - a;
     const zoom = this._sel.hour != null;
     $("tltitle").textContent = zoom ? `Uur ${hm(a, this._tz)} tot ${hm(b, this._tz)}` : "Hele dag (klik op een uur hierboven om in te zoomen)";
-    $("tlnav").innerHTML = zoom ? `<button class="nav" id="hprev">‹ uur</button><button class="nav" id="hall">Hele dag</button><button class="nav" id="hnext">uur ›</button>` : "";
+    $("tlnav").innerHTML = zoom ? `<button class="nav ic" id="hprev" title="Vorig uur" aria-label="Vorig uur">${ic("punt-links")}</button><button class="nav" id="hall">Hele dag</button><button class="nav ic" id="hnext" title="Volgend uur" aria-label="Volgend uur">${ic("punt-rechts")}</button>` : "";
     if (zoom) {
       const n = this._hourOffsets().length;
       $("hprev").addEventListener("click", () => { if (this._sel.hour > 0) { this._sel.hour--; this._drawDay(); } });
@@ -932,6 +966,7 @@ class BtechnicsVigiCard extends HTMLElement {
     const ticks = [];
     if (zoom) { for (let mi = 0; mi <= 60; mi += 10) ticks.push([a + mi * 60, mi === 60 ? hm(b, this._tz) : hm(a + mi * 60, this._tz)]); }
     else { const offs = this._hourOffsets(); offs.forEach((o, i) => { if (i % 3 === 0) ticks.push([a + o, `${pad(tzParts((a + o) * 1000, this._tz).h)}u`]); }); ticks.push([b, "24u"]); }
+    $("ticks").classList.toggle("uur", zoom);
     $("ticks").innerHTML = ticks.map(([t, l]) => `<span style="left:${((t - a) / L) * 100}%">${l}</span>`).join("");
     // meldingen als markeringen boven de balk; per pixelbreedte samengenomen (een drukke dag blijft leesbaar)
     const evs = (this._evs || []).filter((e) => e[0] >= a && e[0] < b);
@@ -955,7 +990,7 @@ class BtechnicsVigiCard extends HTMLElement {
     // in een uur: de stukken als lijst (overzichtelijk, enkel dat uur)
     const list = $("pieces");
     list.innerHTML = zoom
-      ? (segs.length ? segs.map((s, i) => `<button class="pc" data-t="${Math.max(s.start, a)}">▶ ${hms(Math.max(s.start, a), this._tz)} <span class="sub">${dur(Math.min(s.end, b) - Math.max(s.start, a))}</span></button>`).join("") : `<span class="sub">Geen opnames in dit uur.</span>`)
+      ? (segs.length ? segs.map((s, i) => `<button class="pc" data-t="${Math.max(s.start, a)}">${ic("afspelen")}${hms(Math.max(s.start, a), this._tz)} <span class="sub">${dur(Math.min(s.end, b) - Math.max(s.start, a))}</span></button>`).join("") : `<span class="sub">Geen opnames in dit uur.</span>`)
       : "";
     list.querySelectorAll(".pc").forEach((p) => p.addEventListener("click", () => this._play(+p.dataset.t)));
     this._tick();
@@ -973,7 +1008,7 @@ class BtechnicsVigiCard extends HTMLElement {
     const seg = (this._segs || []).find((s) => t >= s.start && t < s.end);
     const [ra, rb] = this._range(), near = (rb - ra) / 150;
     const hit = (this._evs || []).find((e) => Math.abs(e[0] - t) <= near);
-    tip.textContent = hms(t, this._tz) + (seg ? "" : " (geen opname)") + (hit ? ` · ${hit[2]} om ${hms(Math.floor(hit[0]), this._tz)}` : "");
+    tip.textContent = hms(t, this._tz) + (seg ? "" : " (geen opname)") + (hit ? `, ${hit[2]} om ${hms(Math.floor(hit[0]), this._tz)}` : "");
     tip.style.left = `${Math.min(bar.clientWidth - 90, Math.max(0, ev.clientX - bar.getBoundingClientRect().left - 45))}px`;
     tip.hidden = false;
   }
@@ -1025,7 +1060,7 @@ class BtechnicsVigiCard extends HTMLElement {
     this._cur = { req, channel: this._sel.channel, start: t, end, seg, mode: "stream", clip: null, startedAt: Date.now(), cont: !!cont };
     const $ = (id) => this.shadowRoot.getElementById(id);
     $("player").hidden = false;
-    $("pname").textContent = `${this._chName(this._sel.channel)} · ${dayLabel(this._sel.day)} · venster ${hms(t, this._tz)} tot ${hms(end, this._tz)}`;
+    $("pname").textContent = `${this._chName(this._sel.channel)}, ${dayLabel(this._sel.day)}, venster ${hms(t, this._tz)} tot ${hms(end, this._tz)}`;
     this._setStatus(cont ? null : "Verbinden met de recorder…", cont ? "Volgend stuk binnenhalen…" : null);
     this._setControls();
     $("player").scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -1068,7 +1103,7 @@ class BtechnicsVigiCard extends HTMLElement {
       const cont = this._cur.cont;
       this._setStatus(this._cur.streamStart || cont ? null : "Verbinden met de recorder…",
         c.state === "joining" ? "Samenvoegen…" : cont ? `Volgend stuk binnenhalen ${pct} %, het speelt daarna vanzelf verder`
-          : `Binnenhalen ${pct} % · spoelen, versnellen en downloaden zodra het binnen is`, c.progress);
+          : `Binnenhalen ${pct} %, spoelen, versnellen en downloaden zodra het binnen is`, c.progress);
       this._dlButton();
       await new Promise((r) => setTimeout(r, 1000));
       if (req !== this._req) return;
@@ -1181,6 +1216,9 @@ class BtechnicsVigiCard extends HTMLElement {
       pos.hidden = clock == null || clock < a || clock > b;
       if (!pos.hidden) pos.style.left = `${((clock - a) / (b - a)) * 100}%`;
     }
+    // de knop toont wat hij doet: afspelen of pauze
+    const pp = this.shadowRoot.getElementById("pp"), pv = this._cur && this._cur.video, loopt = pv && !pv.paused ? "pauze" : "afspelen";
+    if (pp && pp._t !== loopt) { pp._t = loopt; pp.innerHTML = ic(loopt); }
     const pc = this.shadowRoot.getElementById("pclock");
     if (pc && clock != null) pc.textContent = hms(Math.floor(clock), this._tz);
   }
@@ -1355,7 +1393,7 @@ class BtechnicsVigiCard extends HTMLElement {
     const cur = this._cur, c = cur && cur.clip;
     const fetching = !!(c && c.clip_id && ["fetching", "joining"].includes(c.state));
     b.disabled = !(cur && (cur.mode === "file" || fetching)) || !!(cur && cur.wantDl && fetching);
-    b.textContent = fetching ? (cur.wantDl ? `⬇ Start bij 100 % (${Math.round((c.progress || 0) * 100)} %)` : `⬇ Download (${Math.round((c.progress || 0) * 100)} %)`) : "⬇ Download";
+    b.querySelector("span").textContent = fetching ? (cur.wantDl ? `Start bij 100 % (${Math.round((c.progress || 0) * 100)} %)` : `Downloaden (${Math.round((c.progress || 0) * 100)} %)`) : "Downloaden";
   }
 
   async _download() {
@@ -1412,9 +1450,9 @@ ${admin ? `<h4>Opnames terugkijken</h4>
 <li>Klik op de tijdlijn om af te spelen vanaf dat tijdstip. Je ziet meteen beeld; na ongeveer een minuut is het stuk binnen en kan je spoelen, versnellen en downloaden.</li>
 <li>Automatisch verder speelt vanzelf het volgende stuk, ook na middernacht met de volgende dag.</li></ul>
 <h4>Bediening</h4>
-<ul><li>Snelheid 0.5x tot 16x. Van buitenaf (via internet) kan 16x even haperen; 8x of lager loopt vlot.</li>
+<ul><li>Snelheid 0,5x tot 16x. Van buitenaf (via internet) kan 16x even haperen; 8x of lager loopt vlot.</li>
 <li><kbd>spatie</kbd> pauze, <kbd>←</kbd> <kbd>→</kbd> 10 s terug of verder, beeld per beeld met de knoppen bij pauze.</li>
-<li>Download geeft het stuk als mp4-bestand (H.265). Klik je tijdens het binnenhalen, dan start de download vanzelf zodra het stuk binnen is. Elke download en elke keer bekijken komt in het logboek van Home Assistant.</li></ul>
+<li>Downloaden geeft het stuk als mp4-bestand (H.265). Klik je tijdens het binnenhalen, dan start de download vanzelf zodra het stuk binnen is. Elke download en elke keer bekijken komt in het logboek van Home Assistant.</li></ul>
 <h4>Meldingen</h4>
 <ul><li>De recorder stuurt beweging, persoon en voertuig door. Ze staan als bolletjes boven de tijdlijn: <i class="ev k-beweging"></i> beweging, <i class="ev k-persoon"></i> persoon, <i class="ev k-voertuig"></i> voertuig, <i class="ev k-andere"></i> andere.</li>
 <li>In een uur staan de meldingen ook als lijst: klik erop om af te spelen vanaf 5 s ervoor.</li>
@@ -1425,148 +1463,168 @@ ${admin ? `<h4>Opnames terugkijken</h4>
 <li>In de Kijkerslijst bewaar je namen en gsm-nummers. Vink ze aan bij een dossier en verstuur de links via WhatsApp. De code vragen ze zelf op bij het openen.</li>
 <li>Ze zien doorlopende video met hun naam erover en duiden het moment aan. Kijken kan meteen nadat je het dossier maakt, overal in het venster. Versneld kijken kan zodra dat stuk binnen is. Er is geen downloadknop; een schermopname valt niet te beletten.</li>
 <li>Met Bekijken zoals een kijker open je dezelfde pagina zelf, zonder link of code.</li>
-<li>Video bekijken bij een aanduiding brengt je naar de opname zelf. Daar bewaar je het fragment met Download.</li>
+<li>Video bekijken bij een aanduiding brengt je naar de opname zelf. Daar bewaar je het fragment met Downloaden.</li>
 <li>Bij stoppen of vervallen worden de beelden gewist. Het verslag blijft 90 dagen.</li></ul>
 <h4>Privacy</h4>
 <ul><li>Opnames zijn enkel zichtbaar voor de rollen Superadmin en Admin. Beelden zijn persoonsgegevens: bekijk en deel ze enkel met een geldige reden (camerawet).</li></ul>` : `<p>Opnames terugkijken kan enkel voor beheerders.</p>`}`;
 
 const CSS = `
-:host { display:block; outline:none; }
-ha-card { padding: 12px 16px 16px; }
-button { font:inherit; color:var(--primary-text-color); }
-.top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
-.tabs { display:flex; gap:6px; }
-.tab { border:1px solid var(--divider-color); background:none; padding:8px 16px; border-radius:18px; cursor:pointer; }
-.tab.on { background:var(--primary-color); border-color:var(--primary-color); color:var(--text-primary-color, #fff); }
-.topr { display:flex; align-items:center; gap:10px; }
-.helpb { border:1px solid var(--divider-color); background:none; border-radius:16px; min-height:32px; padding:0 12px; cursor:pointer; color:var(--primary-text-color); }
-.helpb.on { background:var(--primary-text-color); color:var(--card-background-color, #fff); }
-.help { margin:0 0 12px; padding:12px 14px; border:1px solid var(--divider-color); border-radius:10px; background:var(--secondary-background-color); font-size:.9rem; line-height:1.45; }
-.help h4 { margin:10px 0 4px; font-size:.95rem; } .help h4:first-child { margin-top:0; }
-.help ul { margin:0; padding-left:18px; } .help kbd { border:1px solid var(--divider-color); border-radius:4px; padding:0 4px; font-size:.8rem; }
-.evbar { position:relative; height:12px; margin-bottom:2px; }
-.ev { position:absolute; top:2px; width:8px; height:8px; margin-left:-4px; border-radius:50%; display:inline-block; }
-.legend .ev, .evb .ev, .help .ev { position:static; margin:0 4px 0 0; vertical-align:middle; }
-.k-beweging { background:#F59E32; } .k-persoon { background:#ED6928; } .k-voertuig { background:#3b82f6; } .k-andere { background:#9e9e9e; }
-.legend { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; font-size:.8rem; color:var(--secondary-text-color); margin:2px 0 8px; }
-.legend .lrec { display:inline-block; width:14px; height:8px; background:var(--primary-color); opacity:.8; border-radius:2px; vertical-align:middle; margin-right:4px; }
-.evlist { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .evlist > .sub { width:100%; }
-.evb { border:1px solid var(--divider-color); background:none; border-radius:8px; min-height:32px; padding:0 8px; cursor:pointer; color:var(--primary-text-color); }
-.hr b { position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:#ED6928; }
-.ver, .sub, .hint { color:var(--secondary-text-color); font-size:.85rem; }
-.err { color:var(--error-color); margin:8px 0; }
-.empty { padding:24px; color:var(--secondary-text-color); }
-.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
-.tile { border:1px solid var(--divider-color); border-radius:10px; overflow:hidden; cursor:pointer; background:var(--secondary-background-color); padding:0; text-align:left; }
-.tile .img { position:relative; aspect-ratio:16/9; background:#111; }
+/* kleuren, maten en vormen uit de Btechnics stijlgids 2026; donker volgt het thema van Home Assistant */
+:host { display:block; outline:none; --oranje:#ED6928; --oranje-druk:#DB5B1C; --op-oranje:#16130F; --goud:#F59E32; --oranje-tekst:#B84E17;
+  --bg:#F6F3EE; --kaart:#FFFFFF; --vlak:#EFE9E1; --lijn:#E4DDD2; --inkt:#16130F; --grijs:#5D564E; --keuze:#04212B; --op-keuze:#FFFFFF;
+  --fout:#B3132E; --fout-zacht:#FBE9EB; --op-fout:#FFFFFF; --gelukt:#1B6B47; --gelukt-zacht:#E5F2EA; --waarschuwing:#9A5D06; --waarschuwing-zacht:#FDF1DD; --info:#04212B; --info-zacht:#E3EBED; --kh:40px; --kt:15px; }
+:host([donker]) { --oranje-tekst:#FFB48A; --bg:#04212B; --kaart:#0B303D; --vlak:#082833; --lijn:#31515C; --inkt:#F6F3EE; --grijs:#C9D6DA; --keuze:#C9D6DA; --op-keuze:#04212B;
+  --fout:#FF9C9C; --fout-zacht:#4A2A35; --op-fout:#04212B; --gelukt:#7FD3A6; --gelukt-zacht:#1B474C; --waarschuwing:#F59E32; --waarschuwing-zacht:#3F3422; --info:#C9D6DA; --info-zacht:#264753; color-scheme:dark; }
+* { box-sizing:border-box; }
+ha-card { padding:16px 20px 20px; background:var(--kaart); color:var(--inkt); font:16px/1.5 "Btechnics Raleway", Raleway, system-ui, sans-serif; font-variant-numeric:lining-nums tabular-nums; border-radius:24px; }
+[hidden] { display:none !important; }
+svg.i { width:20px; height:20px; flex:none; fill:currentColor; display:block; }
+button { font:inherit; font-variant-numeric:inherit; color:var(--inkt); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline:3px solid var(--inkt); outline-offset:2px; }
+.top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+.tabs { display:flex; gap:4px; }
+/* tabbladen en keuzes: gekozen = keuzekleur, oranje blijft voor de hoofdknop */
+.tab, .chip { border:none; background:none; min-height:var(--kh); padding:0 16px; border-radius:999px; cursor:pointer; font-size:var(--kt); font-weight:600; color:var(--grijs); }
+.tab.on, .chip.on, .sp.on, .helpb.on { background:var(--keuze) !important; border-color:var(--keuze) !important; color:var(--op-keuze) !important; font-weight:700; }
+.topr { display:flex; align-items:center; gap:12px; }
+.nav, .helpb, .link, .ctrl button, .pc, .evb, .prim { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:var(--kh); padding:0 18px; border:2px solid var(--inkt); border-radius:999px; background:transparent; font-size:var(--kt); line-height:1.2; font-weight:700; cursor:pointer; text-align:center; }
+.nav.ic, .ctrl button.ic { width:var(--kh); min-width:var(--kh); padding:0; }
+.prim { background:var(--oranje); border-color:transparent; color:var(--op-oranje); }
+.weg { border-color:var(--fout); color:var(--fout); } .weg.zeker { background:var(--fout); color:var(--op-fout); }
+@media (hover:hover) {
+  .tab:hover, .chip:hover { background:var(--vlak); color:var(--inkt); }
+  .nav:hover, .helpb:hover, .ctrl button:hover, .pc:hover, .evb:hover { background:var(--inkt); color:var(--kaart); } .pc:hover .sub, .evb:hover .sub { color:inherit; }
+  .prim:hover, .ctrl .dl:hover { background:var(--oranje-druk); color:var(--op-oranje); } .weg:hover { background:var(--fout); color:var(--op-fout); }
+}
+.nav:disabled, .prim:disabled, .ctrl button:disabled { background:var(--vlak); border-color:transparent; color:var(--grijs); cursor:not-allowed; }
+.link { border-color:transparent; padding:0 8px; color:var(--oranje-tekst); text-decoration:underline; text-underline-offset:4px; text-decoration-thickness:2px; }
+.help { margin:0 0 16px; padding:16px 20px; border:1px solid var(--lijn); border-radius:14px; background:var(--vlak); font-size:15px; line-height:1.5; }
+.help h4 { margin:16px 0 4px; font-size:16px; } .help h4:first-child { margin-top:0; }
+.help ul { margin:0; padding-left:20px; } .help kbd { border:1px solid var(--grijs); border-radius:6px; padding:0 6px; font:inherit; font-size:13px; font-weight:700; } .help code { font-size:13px; overflow-wrap:anywhere; }
+.evbar { position:relative; height:14px; margin-bottom:2px; }
+/* meldingen: soort is te zien aan kleur en vorm */
+.ev { position:absolute; top:2px; width:10px; height:10px; margin-left:-5px; border-radius:50%; display:inline-block; flex:none; }
+.legend .ev, .evb .ev, .help .ev { position:static; margin:0 6px 0 0; vertical-align:-1px; } .evb .ev { margin:0; }
+.k-beweging { background:var(--goud); } .k-persoon { background:var(--oranje); border-radius:2px; transform:rotate(45deg) scale(.9); } .k-voertuig { background:var(--keuze); border-radius:2px; } .k-andere { background:none; border:2.5px solid var(--grijs); }
+.legend { display:flex; flex-wrap:wrap; gap:4px 16px; align-items:center; font-size:14px; color:var(--grijs); margin:4px 0 8px; }
+.legend .lrec { display:inline-block; width:18px; height:10px; background:var(--keuze); border-radius:3px; margin-right:6px; }
+.evlist { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; } .evlist > .sub { width:100%; }
+.pc, .evb { padding:0 14px; border-width:1.5px; border-color:var(--grijs); font-weight:600; }
+.ver, .sub, .hint { color:var(--grijs); font-size:14px; line-height:1.5; }
+.err, .st { display:flex; gap:8px; align-items:flex-start; flex-wrap:wrap; margin:8px 0; font-size:14px; line-height:1.45; font-weight:600; color:var(--fout); } .err:empty { display:none; }
+.err::before, .st::before, .dst::before, .sti { content:""; flex:none; width:20px; height:20px; background:currentColor; -webkit-mask:var(--icoon) center/contain no-repeat; mask:var(--icoon) center/contain no-repeat; }
+.err { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); flex-wrap:nowrap; } .st { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Cpath fill='%23fff' d='M10.3 3.4c.8-1.3 2.6-1.3 3.4 0l8.5 14.7c.8 1.3-.2 2.9-1.7 2.9H3.5c-1.5 0-2.5-1.6-1.7-2.9z'/%3E%3Crect x='10.8' y='8.4' width='2.4' height='6.4' rx='1.2'/%3E%3Ccircle cx='12' cy='17.6' r='1.4'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); color:var(--waarschuwing); }
+.empty { padding:24px 0; color:var(--grijs); }
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap:16px; }
+.tile { border:1px solid var(--lijn); border-radius:14px; overflow:hidden; cursor:pointer; background:var(--kaart); padding:0; text-align:left; }
+@media (hover:hover) { button.tile:hover, .ditem:hover { background:var(--vlak); border-color:var(--grijs); } }
+.tile .img { position:relative; aspect-ratio:16/9; background:#000; }
 .tile img { width:100%; height:100%; object-fit:cover; display:block; }
-.tile .off { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#ddd; font-size:.9rem; pointer-events:none; }
+.tile .off { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#F6F3EE; font-size:14px; font-weight:600; pointer-events:none; }
 .tile.unavail img { opacity:.25; }
-.cap { display:flex; align-items:center; gap:8px; padding:8px 10px; }
-.cap .ch { margin-left:auto; color:var(--secondary-text-color); font-size:.8rem; }
-.dot { width:8px; height:8px; border-radius:50%; background:var(--success-color, #2e7d32); flex:none; }
-.tile.unavail .dot { background:var(--error-color, #c62828); }
-.hint { margin-top:10px; }
-.modal { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:10; display:flex; align-items:center; justify-content:center; padding:16px; }
-.modal[hidden] { display:none; }
-.mbox { background:var(--card-background-color); border-radius:12px; width:min(1100px, 100%); max-height:100%; overflow:auto; }
-.mhead { display:flex; justify-content:space-between; align-items:center; padding:8px 14px; }
-.x { background:none; border:none; font-size:20px; cursor:pointer; width:40px; height:40px; }
-.vbox { position:relative; background:#000; aspect-ratio:16/9; border-radius:8px; overflow:hidden; }
+.cap { display:flex; align-items:center; gap:8px; padding:12px 16px; font-size:16px; line-height:1.35; }
+.cap .sub { margin-left:auto; white-space:nowrap; }
+.sti { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M7.5 12.4l3.1 3.1 5.9-6.6' fill='none' stroke='%23000' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); color:var(--gelukt); } .sti.fout { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); color:var(--fout); }
+.hint { margin:12px 0; }
+.modal { position:fixed; inset:0; background:rgba(4,33,43,.8); z-index:10; display:flex; align-items:center; justify-content:center; padding:16px; }
+.mbox { background:var(--kaart); border-radius:24px; width:min(1100px, 100%, calc((100dvh - 110px) * 16 / 9)); max-height:100%; overflow:auto; }
+.mhead { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 10px 10px 20px; font-size:20px; }
+.vbox { position:relative; background:#000; aspect-ratio:16/9; border-radius:14px; overflow:hidden; } .mbox .vbox { border-radius:0; }
 .vbox > video, .vbox > ha-hls-player { width:100%; height:100%; display:block; object-fit:contain; }
-.status { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#eee; text-align:center; padding:16px; pointer-events:none; }
-.status[hidden] { display:none; }
-.poster { width:100%; height:100%; display:block; object-fit:contain; opacity:.75; } .poster + .status { inset:auto 0 0; background:rgba(0,0,0,.6); padding:8px; }
-.status.err { color:#ffb4a9; }
-.prog { position:absolute; left:0; right:0; bottom:0; height:4px; background:rgba(255,255,255,.15); }
-.prog[hidden] { display:none; }
-.prog i { display:block; height:100%; width:0; background:#ED6928; transition:width .8s; }
-.rec { display:grid; grid-template-columns:280px minmax(0,1fr); gap:16px; }
+.status { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#F6F3EE; font-weight:600; text-align:center; padding:16px; margin:0; pointer-events:none; }
+.poster { width:100%; height:100%; display:block; object-fit:contain; opacity:.75; } .poster + .status { inset:auto 0 0; background:rgba(4,33,43,.86); padding:8px; }
+.status.err { color:#FF9C9C; }
+.prog { position:absolute; left:0; right:0; bottom:0; height:6px; background:rgba(255,255,255,.25); }
+.prog i { display:block; height:100%; width:0; background:var(--oranje); transition:width .8s; }
+.rec { display:grid; grid-template-columns:300px minmax(0,1fr); gap:20px; }
 .side { display:flex; flex-direction:column; gap:12px; min-width:0; }
 .main { min-width:0; display:flex; flex-direction:column; gap:8px; }
-.chips { display:flex; gap:6px; flex-wrap:wrap; }
-.chip { border:1px solid var(--divider-color); background:none; padding:6px 12px; border-radius:16px; cursor:pointer; min-height:36px; }
-.chip.on { border-color:var(--primary-color); color:var(--primary-color); font-weight:600; }
-.nav, .link, .ctrl button, .pc { border:1px solid var(--divider-color); background:none; border-radius:8px; min-height:36px; min-width:36px; padding:0 10px; cursor:pointer; }
-.nav[disabled], .ctrl button[disabled] { opacity:.35; cursor:default; }
-.link { border:none; color:var(--primary-color); }
-.cal { border:1px solid var(--divider-color); border-radius:10px; padding:8px; }
-.calhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.chips { display:flex; gap:4px; flex-wrap:wrap; }
+.cal { border:1px solid var(--lijn); border-radius:14px; padding:12px; }
+.calhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
 .calhead b { text-transform:capitalize; }
-.calgrid { display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; text-align:center; }
-.dn { font-size:.75rem; color:var(--secondary-text-color); padding:4px 0; }
-.cd { position:relative; border:none; background:none; border-radius:8px; height:36px; cursor:pointer; color:var(--secondary-text-color); }
-.cd.has { color:var(--primary-text-color); font-weight:600; }
-.cd i { position:absolute; left:50%; bottom:4px; width:5px; height:5px; margin-left:-2.5px; border-radius:50%; background:#ED6928; }
-.cd.today { box-shadow:inset 0 0 0 1px var(--primary-color); }
-.cd.sel { background:var(--primary-color); color:var(--text-primary-color, #fff); }
-.cd.sel i { background:#fff; }
-.cd[disabled] { opacity:.3; cursor:default; }
-.calfoot { display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:.8rem; color:var(--secondary-text-color); }
-.lg { display:inline-block; width:6px; height:6px; border-radius:50%; background:#ED6928; vertical-align:middle; }
-.dayhead { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
-.hours { display:grid; grid-template-columns:repeat(24, minmax(0,1fr)); gap:2px; }
-.hr { position:relative; border:1px solid var(--divider-color); background:var(--secondary-background-color); border-radius:4px; height:40px; padding:0; cursor:pointer; overflow:hidden; }
-.hr span { position:absolute; left:0; right:0; bottom:0; height:calc(var(--f) * 100%); background:var(--primary-color); opacity:.55; }
-.hr em { position:relative; font-style:normal; font-size:.7rem; }
-.hr.sel { border-color:#ED6928; box-shadow:0 0 0 1px #ED6928; }
-.tlhead { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:6px; }
-.tlnav { display:flex; gap:6px; }
+.calgrid { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:2px; text-align:center; }
+.dn { font-size:13px; font-weight:700; color:var(--grijs); padding:4px 0; }
+.cd { position:relative; border:none; background:none; border-radius:999px; height:40px; padding:0 0 4px; cursor:pointer; color:var(--grijs); font-size:15px; }
+@media (hover:hover) { .cd:not(:disabled, .sel):hover { background:var(--vlak); } }
+.cd.has { color:var(--inkt); font-weight:700; }
+.cd i { position:absolute; left:50%; bottom:5px; width:6px; height:6px; margin-left:-3px; border-radius:50%; background:var(--oranje); }
+.cd.today { outline:2px solid var(--grijs); outline-offset:-2px; }
+.cd.sel { background:var(--keuze); color:var(--op-keuze); font-weight:700; }
+.cd:disabled { opacity:.4; cursor:default; } .cd:focus-visible { outline:3px solid var(--inkt); }
+.calfoot { display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:14px; color:var(--grijs); }
+.lg { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--oranje); margin-right:4px; }
+.dayhead { display:flex; gap:4px 12px; align-items:baseline; flex-wrap:wrap; } .dayhead b { font-size:20px; line-height:1.25; }
+.hours { display:grid; grid-template-columns:repeat(24, minmax(0,1fr)); gap:3px; }
+.hr { position:relative; border:1.5px solid var(--lijn); background:var(--vlak); border-radius:8px; height:44px; padding:0; cursor:pointer; overflow:hidden; }
+.hr span { position:absolute; left:0; right:0; bottom:0; height:calc(var(--f) * 14px + 3px); background:var(--keuze); } .hr:not(.has) span { display:none; }
+.hr em { position:absolute; left:0; right:0; top:4px; font-style:normal; font-size:13px; font-weight:600; line-height:1.2; }
+.hr b { position:absolute; top:4px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--oranje); }
+.hr.sel { border-color:var(--inkt); outline:1.5px solid var(--inkt); }
+.tlhead { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; }
+.tlnav { display:flex; gap:8px; }
 .tlwrap { position:relative; }
-.tlbar { position:relative; height:44px; background:var(--secondary-background-color); border-radius:6px; cursor:crosshair; border:1px solid var(--divider-color); }
-.tlbar i { position:absolute; top:6px; bottom:6px; background:var(--primary-color); opacity:.8; border-radius:2px; }
-.tlbar u { position:absolute; top:0; bottom:0; width:2px; background:var(--error-color, #c62828); text-decoration:none; }
-.tlbar u[hidden], .tlbar em[hidden] { display:none; }
-.tlbar em { position:absolute; top:-3px; bottom:-3px; width:3px; margin-left:-1px; background:#ED6928; border-radius:2px; }
-.tip { position:absolute; top:-30px; background:var(--primary-text-color); color:var(--card-background-color); font-size:.8rem; padding:3px 8px; border-radius:6px; white-space:nowrap; pointer-events:none; width:90px; text-align:center; box-sizing:border-box; }
-.tip[hidden] { display:none; }
-.ticks { position:relative; height:18px; font-size:.75rem; color:var(--secondary-text-color); }
+.tlbar { position:relative; height:48px; background:var(--vlak); border-radius:10px; cursor:crosshair; border:1px solid var(--lijn); }
+.tlbar i { position:absolute; top:7px; bottom:7px; background:var(--keuze); border-radius:3px; }
+.tlbar u { position:absolute; top:0; bottom:0; width:2px; background:var(--grijs); text-decoration:none; }
+.tlbar em { position:absolute; top:-4px; bottom:-4px; width:6px; margin-left:-3px; background:var(--oranje); border:1px solid var(--kaart); border-radius:3px; }
+.tip { position:absolute; top:-34px; background:var(--keuze); color:var(--op-keuze); font-size:14px; font-weight:700; padding:4px 8px; border-radius:999px; white-space:nowrap; pointer-events:none; width:96px; text-align:center; z-index:2; }
+.ticks { position:relative; height:22px; font-size:13px; font-weight:600; color:var(--grijs); }
 .ticks span { position:absolute; transform:translateX(-50%); top:2px; white-space:nowrap; }
 .ticks span:first-child { transform:none; } .ticks span:last-child { transform:translateX(-100%); }
-.pieces { display:flex; flex-wrap:wrap; gap:6px; }
-.player { border:1px solid var(--divider-color); border-radius:10px; padding:10px; margin-top:6px; }
-.player[hidden] { display:none; }
-.phead { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; margin-bottom:8px; }
-.phead b { font-size:1.4rem; font-variant-numeric:tabular-nums; }
-.ctrl { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
-.ctrl .sep { width:1px; height:24px; background:var(--divider-color); }
+.pieces { display:flex; flex-wrap:wrap; gap:8px; }
+.player { border:1px solid var(--lijn); border-radius:24px; padding:16px; margin-top:8px; }
+.phead { display:flex; gap:4px 12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; } .phead .nav { margin-left:auto; }
+.phead b { font-size:28px; line-height:1.12; font-weight:800; }
+.ctrl { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0 8px; }
 .ctrl .grow { flex:1; }
-.speeds { display:flex; gap:4px; }
-.sp.on { background:var(--primary-color); border-color:var(--primary-color); color:var(--text-primary-color, #fff); }
-.dl { border-color:#ED6928 !important; color:#ED6928 !important; }
-.auto { display:flex; gap:4px; align-items:center; font-size:.85rem; }
-h3 { margin:0; font-size:1.15rem; } h4 { margin:18px 0 8px; font-size:1rem; }
-.dhead, .drow, .vtop { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; } .dhead { justify-content:space-between; margin-bottom:12px; }
-.dform .nav { min-height:40px; }
-.prim { border:none; border-radius:8px; min-height:40px; padding:0 16px; cursor:pointer; background:var(--primary-color); color:var(--text-primary-color, #fff); } .prim:disabled { opacity:.5; }
-#dreg { margin-top:12px; } #dreg summary { cursor:pointer; padding:11px 0; min-height:18px; } .rlist { display:grid; gap:6px; overflow-wrap:anywhere; }
-.dlist, .vlist, .mlist { display:grid; gap:8px; } .mlist { grid-template-columns:repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
-.ditem { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; text-align:left; background:none; border:1px solid var(--divider-color); border-radius:10px; padding:10px 12px; cursor:pointer; }
-.ditem .sub:first-of-type { grid-column:1; } .ditem .dst { grid-column:2; grid-row:1; }
-.dst { font-size:.85rem; font-weight:600; border:1px solid var(--primary-color); border-radius:12px; padding:2px 10px; white-space:nowrap; } .dst.uit { border-color:var(--divider-color); color:var(--secondary-text-color); }
-.dform { display:grid; gap:14px; max-width:680px; } .dform label { display:grid; gap:4px; font-size:.9rem; } .dform .chk { display:flex; align-items:center; gap:8px; min-height:36px; }
-.dform fieldset { border:1px solid var(--divider-color); border-radius:8px; padding:6px 12px; display:flex; flex-wrap:wrap; gap:0 18px; margin:0; }
-.dform .kort { max-width:200px; } .dcols { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:12px; }
-.dform input:not([type=checkbox]), .dform textarea, .dform select, #dadd input { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px 10px; min-height:40px; width:100%; box-sizing:border-box; }
-.paneel { display:grid; gap:8px; border:1px solid var(--divider-color); border-radius:10px; padding:12px 14px; margin-bottom:12px; max-width:680px; } .paneel label { display:grid; gap:4px; font-size:.9rem; }
-.paneel textarea, .crow input, #dadd select { font:inherit; color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px 10px; min-height:40px; box-sizing:border-box; }
-.paneel textarea { width:100%; resize:vertical; } .crow input { flex:1 1 180px; min-width:0; max-width:300px; }
-.nrow { display:grid; grid-template-columns:160px minmax(0, 1fr); gap:14px; align-items:center; cursor:default; padding-right:14px; } @media (max-width:480px) { .nrow { grid-template-columns:110px minmax(0, 1fr); } } #nknop { margin-top:12px; }
-#dadd { margin-top:10px; } #dadd input { width:auto; flex:1 1 200px; max-width:340px; }
-.vw, .mom { border:1px solid var(--divider-color); border-radius:10px; padding:10px 12px; display:grid; gap:6px; } .mom { grid-template-columns:140px minmax(0,1fr); gap:12px; align-items:start; }
-.mimg { position:relative; aspect-ratio:16/9; background:#111; border-radius:6px; overflow:hidden; } .mimg img { width:100%; height:100%; object-fit:cover; display:block; } .mimg img[hidden] { display:none; }
-.mimg i { position:absolute; width:18px; height:18px; margin:-9px 0 0 -9px; border:3px solid #ED6928; border-radius:50%; box-sizing:border-box; box-shadow:0 0 0 1px #000; }
-.note { overflow-wrap:anywhere; margin:4px 0; } .keys { display:grid; gap:8px; background:var(--secondary-background-color); border-radius:8px; padding:8px 10px; } .keys code { overflow-wrap:anywhere; font-size:.8rem; user-select:all; }
-.keywarn { margin:0 0 8px; font-weight:600; } .dend { margin-top:18px; }
-@media (max-width: 760px) {
-  ha-card { padding:10px; }
-  .grid { grid-template-columns:1fr; }
-  .rec { grid-template-columns:1fr; }
-  .chips { flex-wrap:nowrap; overflow-x:auto; }
+.speeds { display:flex; gap:2px; border:2px solid var(--lijn); border-radius:999px; padding:2px; } .ctrl .sp { border-color:transparent; padding:0 10px; min-width:44px; min-height:calc(var(--kh) - 4px); }
+.ctrl .dl:not(:disabled) { background:var(--oranje); border-color:transparent; color:var(--op-oranje); }
+.auto { display:flex; gap:8px; align-items:center; font-size:15px; min-height:44px; cursor:pointer; }
+input[type=checkbox] { appearance:none; flex:none; margin:0; width:24px; height:24px; border:2px solid var(--grijs); background:var(--kaart); border-radius:7px; display:grid; place-items:center; cursor:pointer; }
+input[type=checkbox]:checked { background:var(--keuze); border-color:var(--keuze); }
+input[type=checkbox]:checked::after { content:""; width:6px; height:11px; border:solid var(--op-keuze); border-width:0 3px 3px 0; border-radius:1px; transform:translateY(-1px) rotate(45deg); }
+h3 { margin:0; font-size:20px; line-height:1.25; font-weight:700; letter-spacing:-.01em; } h4 { margin:24px 0 8px; font-size:17px; line-height:1.3; }
+.dhead, .drow, .vtop { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; } .dhead { justify-content:space-between; margin-bottom:12px; } .dhead > .sub { flex:1 1 260px; }
+#dreg { margin-top:16px; } summary { display:inline-flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; padding:0 8px 0 0; font-size:16px; font-weight:700; border-radius:8px; list-style:none; text-decoration:underline; text-underline-offset:4px; } summary::-webkit-details-marker { display:none; } details[open] > summary svg.i { transform:rotate(180deg); }
+/* dossiers: leesbare breedte, grotere tekst en knoppen op volle grootte */
+.b-dos { max-width:1040px; --kh:48px; --kt:16px; } .b-dos .sub { font-size:16px; } .b-dos .dhead { margin-bottom:16px; }
+h2 { margin:0; font-size:28px; line-height:1.12; font-weight:800; letter-spacing:-.025em; } .kop3 { margin:32px 0 12px; }
+.feiten { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:8px 20px; margin:0 0 16px; padding:16px 20px; background:var(--vlak); border-radius:14px; } .feiten dt { font-weight:700; } .feiten dd { margin:0; overflow-wrap:anywhere; } .rlist { display:grid; gap:6px; overflow-wrap:anywhere; }
+.dlist, .vlist, .mlist { display:grid; gap:12px; } .mlist { grid-template-columns:repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
+.ditem { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; text-align:left; background:none; border:1px solid var(--lijn); border-radius:14px; padding:14px 16px; cursor:pointer; } .ditem b { font-size:17px; }
+.ditem .sub:first-of-type { grid-column:1; } .ditem .dst { grid-column:2; grid-row:1; align-self:start; justify-self:end; } .ditem .sub:last-of-type { text-align:right; }
+.dst { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M12 11.6v5' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='7.3' r='1.7'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); display:inline-flex; align-items:center; gap:6px; border-radius:999px; padding:4px 12px 4px 6px; font-size:14px; line-height:1.4; font-weight:700; white-space:nowrap; background:var(--info-zacht); color:var(--info); }
+.dst.gelukt { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M7.5 12.4l3.1 3.1 5.9-6.6' fill='none' stroke='%23000' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); background:var(--gelukt-zacht); color:var(--gelukt); } .dst.fout { --icoon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23fff'/%3E%3Cpath d='M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8' stroke='%23000' stroke-width='2.8' stroke-linecap='round'/%3E%3C/mask%3E%3Crect width='24' height='24' mask='url(%23m)'/%3E%3C/svg%3E"); background:var(--fout-zacht); color:var(--fout); }
+.dform { display:grid; gap:20px; max-width:680px; } .dform > .dhead { margin:0; } .dform label, .paneel label, .veld { display:grid; gap:6px; font-size:16px; line-height:1.4; font-weight:700; align-content:start; } label span.op { font-weight:400; color:var(--grijs); }
+.dform .chk { display:flex; align-items:center; gap:12px; min-height:44px; font-weight:400; cursor:pointer; }
+.dform fieldset { border:0; padding:0; display:flex; flex-wrap:wrap; gap:0 24px; margin:0; min-width:0; } legend { padding:0; font-size:16px; font-weight:700; }
+.dform .kort { max-width:240px; } .dcols { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:16px; align-items:end; }
+input:not([type=checkbox]), textarea, select { font:inherit; font-size:16px; font-weight:400; font-variant-numeric:inherit; color:var(--inkt); background:var(--kaart); border:1.5px solid var(--grijs); border-radius:14px; padding:10px 16px; min-height:48px; width:100%; min-width:0; }
+textarea { min-height:104px; resize:vertical; display:block; } ::placeholder { color:var(--grijs); opacity:1; }
+select { appearance:none; padding-right:44px; background-image:linear-gradient(45deg,transparent 50%,var(--grijs) 50%),linear-gradient(-45deg,transparent 50%,var(--grijs) 50%); background-size:8px 8px; background-position:right 23px center,right 16px center; background-repeat:no-repeat; }
+.paneel { display:grid; gap:12px; border:1px solid var(--lijn); border-radius:24px; padding:20px; margin-bottom:16px; max-width:680px; }
+.crow { align-items:end; padding:12px 0; border-top:1px solid var(--lijn); } .crow .veld { flex:1 1 200px; max-width:320px; } .crow button { min-height:48px; } .clijst { gap:0; margin-top:12px; } .kop3 + .crow { border:0; padding:0; }
+.nrow { display:grid; grid-template-columns:160px minmax(0, 1fr); gap:16px; align-items:center; cursor:default; padding-right:16px; } .nrow label { padding:10px 0; }
+#dadd { margin-top:16px; align-items:end; } #dadd .veld { flex:1 1 220px; max-width:340px; } #dadd button { min-height:48px; }
+.vw, .mom { border:1px solid var(--lijn); border-radius:14px; padding:16px 20px; display:grid; gap:12px; } .mom { grid-template-columns:160px minmax(0,1fr); gap:16px; align-items:start; }
+.mimg { position:relative; aspect-ratio:16/9; background:#000; border-radius:8px; overflow:hidden; } .mimg img { width:100%; height:100%; object-fit:cover; display:block; }
+.mimg i { position:absolute; width:20px; height:20px; margin:-10px 0 0 -10px; border:3px solid var(--oranje); border-radius:50%; outline:1px solid #000; }
+.note { overflow-wrap:anywhere; margin:4px 0 8px; } .keys { display:grid; gap:8px; background:var(--vlak); border-radius:14px; padding:12px 14px; } .keys code { overflow-wrap:anywhere; font-size:14px; user-select:all; }
+.dend { margin-top:24px; padding-top:20px; border-top:1px solid var(--lijn); } .vtop b { font-size:17px; }
+@media (max-width:760px), (pointer:coarse) { :host { --kh:48px; --kt:16px; } .hr { height:48px; } .cd { height:44px; } }
+@media (max-width:760px) {
+  ha-card { padding:16px 12px; border-radius:14px; }
+  .rec { grid-template-columns:minmax(0, 1fr); }
+  .chips { flex-wrap:nowrap; overflow-x:auto; padding:4px; margin:-4px; scrollbar-width:none; }
   .chip { white-space:nowrap; }
-  .hours { grid-template-columns:repeat(12, minmax(0,1fr)); }
-  .ctrl .sep, .ctrl .grow { display:none; }
-  .phead b { font-size:1.15rem; }
+  .feiten { grid-template-columns:minmax(0, 1fr); gap:0; padding:12px 16px; } .feiten dd { margin-bottom:8px; }
+  .tab { padding:0 14px; } .ver, .helpb span { display:none; } .helpb { width:48px; padding:0; }
+  .ditem { grid-template-columns:minmax(0, 1fr); } .ditem .sub:last-of-type { text-align:left; } .ditem .dst { grid-column:1; grid-row:auto; justify-self:start; order:1; } .ticks.uur span:nth-child(even) { display:none; }
+  .hours { grid-template-columns:repeat(8, minmax(0,1fr)); }
+  .ctrl { justify-content:center; } .ctrl .grow { display:none; } .player { padding:12px; border-radius:14px; } .ctrl .sp { padding:0; min-width:44px; }
+  .paneel { padding:16px; } .mom { grid-template-columns:minmax(0, 1fr); } .nrow { grid-template-columns:110px minmax(0, 1fr); gap:12px; }
+  .modal { padding:0; } .mbox { border-radius:14px; }
 }
 `;
 

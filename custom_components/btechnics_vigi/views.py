@@ -216,7 +216,7 @@ class KijkPageView(HomeAssistantView):
     async def get(self, request):
         html = await request.app["hass"].async_add_executor_job(_KIJK_HTML.read_text, "utf-8")
         nonce = secrets.token_urlsafe(16)
-        csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src blob: data:; media-src blob:; "
+        csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src blob: data:; media-src blob:; font-src 'self'; "
                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         return web.Response(text=html.replace("__NONCE__", nonce), content_type="text/html",
                             headers={**_NO_STORE, "Content-Security-Policy": csp})
