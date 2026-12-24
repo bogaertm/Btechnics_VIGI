@@ -75,7 +75,7 @@ h2 { font-size:1rem; margin:0 0 8px; }
   .vol { gap:2px; } .vol .beeld { width:min(100%, calc((100dvh - 128px) * 16 / 9)); border-radius:0; }
   .vol .tijd { position:absolute; left:14px; top:10px; background:rgba(0,0,0,.6); padding:4px 10px; border-radius:8px; z-index:2; } .vol #groot { font-size:1.3rem; } .vol #echt { display:none; }
   .vol .onder { display:flex; gap:8px; justify-content:center; } .vol .knoppen { margin:0; max-width:420px; } .vol .knoppen button { min-height:44px; } .vol .tweede { flex-wrap:nowrap; }
-  .vol .lijn { height:56px; } .vol .knoppen small { display:none; }
+  .vol .lijn { height:56px; } .vol .knoppen small { display:none; } .vol [data-stap="-60"] b::before, .vol [data-stap="-10"] b::before { content:"− "; } .vol .knoppen [data-stap="60"] b::before, .vol .knoppen [data-stap="10"] b::before { content:"+ "; }
 }
 .draaitip { display:none; margin:0; text-align:center; } @media (orientation:portrait) and (max-width:600px) { .vol .draaitip { display:block; } }
 .onder { display:grid; gap:10px; }
@@ -178,7 +178,8 @@ async function post(actie, data, signal) {
   if (/foto$/.test(actie) && r.ok) return r.blob();
   if (actie === "beeld" && r.ok && r.headers.get("X-Stukken")) return { kop: r.headers.get("X-Stukken"), data: await r.arrayBuffer() };
   let j = {};
-  try { j = await r.json(); } catch (e) { /* geen json */ }
+  try { j = await r.json(); } catch (e) { if (!r.ok) throw new Error("Geen verbinding"); }      // antwoord van iets anders dan onze eigen dienst
+  if (r.status >= 500) throw new Error("Geen verbinding");      // Home Assistant of de tunnel herstart: opnieuw proberen
   if (!r.ok) { const f = new Error(j.error || "Er ging iets mis. Probeer opnieuw."); f.info = j; f.status = r.status; throw f; }
   return j;
 }
@@ -325,7 +326,8 @@ const V = {
     vraag++; was = tijd; laatst = this.v; if (speelt) t = tijd; draai(false); meld(""); $("echt").textContent = speelt && tempo > 1 && this.v.playbackRate === 1 ? "Dit stuk komt nog binnen, voorlopig 1x" : ""; klok(speelt ? tijd : t); teken(this.v); },
   stuk() { this.weg(); this.kapot = true; $("stand").textContent = "Dit toestel kan de video niet afspelen. Je ziet een foto om de 2 seconden. Probeer een recentere browser of een ander toestel."; const door = speelt; if (door) { stop(); speel(); } else ga(t); },
   // hoever er vanaf dit punt aansluitend beeld klaarstaat
-  tot(x) { const b = this.v.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) <= x + .15 && b.end(i) > x + .05) { let e = b.end(i); for (let k = i + 1; k < b.length && b.start(k) - e < .35; k++) e = b.end(k); return e; } return x; },
+  // rand: staat de video stil op het einde van wat er is, dan telt dat als binnen en komt het volgende stukje aan de beurt
+  tot(x, rand) { const b = this.v.buffered; for (let i = 0; i < b.length; i++) if (b.start(i) <= x + .15 && b.end(i) > x + (rand ? -.1 : .05)) { let e = b.end(i); for (let k = i + 1; k < b.length && b.start(k) - e < .35; k++) e = b.end(k); return rand ? Math.max(e, x + .001) : e; } return x; },
   async buf(f) { const sb = this.sb; this.rij = this.rij.catch(() => {}).then(() => new Promise((ok, nok) => { if (sb !== this.sb || !sb) return ok(); const klaar = () => { sb.removeEventListener("updateend", klaar); sb.removeEventListener("error", fout); ok(); }, fout = () => nok(new Error("buffer")); sb.addEventListener("updateend", klaar); sb.addEventListener("error", fout, { once: true }); try { f(sb); if (!sb.updating) klaar(); } catch (e) { sb.removeEventListener("updateend", klaar); nok(e); } })); return this.rij; },
   zoek(tijd) {                     // naar een tijdstip; wat klaarstaat verschijnt meteen
     if (this.kapot) return;
@@ -338,14 +340,18 @@ const V = {
   },
   async vul() {                    // vooruit laden: weinig als je zoekt, meer als het speelt
     if (this.kapot || this.bezig || !this.v || !S || document.hidden) return;
-    const n = this.n, ch = this.ch, v = this.v, x = Math.max(v.currentTime, v.seeking || v.readyState < 2 ? this.doel : 0), eind = this.tot(x), voor = speelt ? 14 * Math.min(2, tempo) : 3;
+    const n = this.n, ch = this.ch, v = this.v, x = Math.max(v.currentTime, v.seeking || v.readyState < 2 ? this.doel : 0), eind = this.tot(x, true), voor = speelt ? 14 * Math.min(2, tempo) : 3;
     if (eind - x > voor || this.van(eind) >= S.end - .3) return;
     if (this.gat && x < this.gat.tot - .2) return;
     this.bezig = true; const ab = this.ab = new AbortController();
     try {
       const r = await post("beeld", { channel: ch, ms: Math.round(this.van(eind > x ? eind + .06 : x) * 1000), n: eind - x < .5 ? 1 : 4 }, ab.signal);
       if (n !== this.n || ab !== this.ab) return;
-      if (r.kop) await this.voegtoe(r, n, x, eind);
+      if (r.kop) {
+        await this.voegtoe(r, n, x, eind);
+        if (n === this.n && this.tot(x, true) <= eind) await new Promise((k) => setTimeout(k, 1000));      // niets bijgekomen: nooit blijven vragen zonder pauze
+      }
+      else if (r.wacht) meld("De recorder is bezig met andere kijkers. Je beeld komt zo.");
       else if ("geen" in r) this.gat = { van: eind, tot: r.geen === null ? Infinity : this.naar(r.geen / 1000) };
     } catch (e) {
       if (e.name === "AbortError" || n !== this.n || ab !== this.ab) return;
@@ -576,7 +582,11 @@ setInterval(async () => { if (!S || (S.prep.state !== "bezig" && ++beurt % 3) ||
   try { const leeg = !laatst, d = await post("info", { stand: vorige }); if (duiden || !S || d.zelfde) return; vorige = d.stand; const boodschap = $("stand").textContent, was = S.prep.state; vul(d); if (d.prep.state !== "bezig" && was === d.prep.state) $("stand").textContent = boodschap; if (leeg && !speelt) ga(t); }
   catch (e) { if (e.info) mis(e, "stand"); } }, 5000);
 (async () => { if (!token) return weg("Deze link is niet volledig. Open de link opnieuw vanuit het bericht dat je kreeg.");
-  try { vul(await post("info"), true); } catch (e) { if (e.info && e.info.code) codescherm(e.info); else weg(e.status ? e.message : "Geen verbinding. Vernieuw de pagina."); } })();
+  for (;;) {
+    try { vul(await post("info"), true); return; }
+    catch (e) { if (e.info && e.info.code) return codescherm(e.info); if (e.status) return weg(e.message); }
+    $("wachttekst").textContent = "Geen verbinding. Even geduld, het wordt opnieuw geprobeerd.";
+    await new Promise((r) => setTimeout(r, 4000)); } })();
 </script>
 </body>
 </html>

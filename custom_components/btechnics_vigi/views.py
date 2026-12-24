@@ -232,9 +232,15 @@ class KijkApiView(HomeAssistantView):
         hass = request.app["hass"]
         managers = _shares(hass)
         token = request.headers.get("X-Kijk", "")
-        if not managers or any(m.throttled(request.remote) for m in managers):
+        wacht = web.json_response({"error": "Even geduld."}, status=HTTPStatus.SERVICE_UNAVAILABLE, headers=_NO_STORE)
+        if not managers:
+            return wacht
+        if any(m.throttled(request.remote) for m in managers):
             return _deny("Even geduld en probeer straks opnieuw.")
         m, hit = next(((m, h) for m in managers if (h := m.find(token))), (managers[0], None))
+        if not hit and not all(x._loaded for x in managers):  # noqa: SLF001
+            # Home Assistant start nog: de link is niet fout, de pagina probeert het zelf opnieuw
+            return wacht
         if not hit:
             m.bad_token(request.remote)
             return _deny("Deze link werkt niet meer. Vraag een nieuwe aan je verantwoordelijke.", gone=True)

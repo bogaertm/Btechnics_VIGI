@@ -26,6 +26,7 @@ from .const import TOO_OLD
 
 _LOGGER = logging.getLogger(__name__)
 MAX_CLIP_S = 15 * 60          # venster per keer (ongeveer 5 min binnenhalen met 3 delen)
+PRESS_S = 1.5                 # na zoveel tijd nog geen plaats: opnieuw vragen
 PARALLEL = 3                  # max delen tegelijk
 MAX_SESSIONS = 4              # recorder: max 4 replays, samen met de streams van ReplayManager (review 30/10/2026)
 RECENT_S = 20 * 60            # recent gebruikte bestanden niet wissen bij de 1,5 GB-grens
@@ -70,9 +71,11 @@ class _Slots:
         item = (self._seq, clip, fut)
         self._waiters.append(item)
         self._wake()
-        if not fut.done() and clip.prio < 2 and self.on_pressure:
-            self.on_pressure(clip.prio)
         try:
+            while clip.prio < 2 and self.on_pressure and not fut.done():
+                self.on_pressure(clip.prio)
+                # wie een plaats heeft kan net aan het starten zijn: blijven vragen tot er een vrijkomt
+                await asyncio.wait([fut], timeout=PRESS_S)
             await fut
         except asyncio.CancelledError:
             if item in self._waiters:

@@ -35,6 +35,7 @@ OVER_MAX = 300                     # niet meer dan dit, anders duurt het overzic
 HOLE_S = 3                         # kleiner gat tussen twee delen: niet de moeite, de speler springt erover
 TAIL_S = 20                        # de lijst van de recorder loopt soms iets verder dan het laatste beeld
 WAIT_S = 20                        # zo lang wacht een vraag van een kijker op het eerste stukje
+STIL_S = 6                         # kijker die zolang niets vroeg (pauze, weg; wie speelt vraagt om de 2 s): zijn replay mag stoppen voor een andere kijker
 NEAR_S = 5                         # een lopend deel dat er binnen deze tijd is: geen aparte replay
 MIN_FREE = 10_000_000_000          # zoveel blijft er altijd vrij op de schijf van Home Assistant
 MAX_BYTES = 12_000_000_000         # alle dossiers samen
@@ -149,8 +150,11 @@ class Ophalen:
     @callback
     def pressure(self, prio: int = 0) -> None:
         """Iemand met meer voorrang wacht en alle plaatsen zijn bezet: het laatst gestarte deel stopt en komt later terug."""
-        lopend = [d for ds in self._delen.values() for d in ds if d.proc and d.proc.returncode is None and not d.weg
-                  and (prio < 1 or not d.spoed)]
+        nu = time.monotonic()
+        # een deel zonder proc start net en heeft al een plaats, behalve bij een kijker: die kan zelf nog wachten
+        lopend = [d for sid, ds in self._delen.items() for d in ds if not d.weg
+                  and (d.proc.returncode is None if d.proc else not d.spoed)
+                  and (prio < 1 or not d.spoed or nu - self._plek[sid].get(d.spoed, (0, 0, 0))[2] > STIL_S)]
         if lopend:
             max(lopend, key=lambda d: (not d.spoed, d.sinds)).stop()
 

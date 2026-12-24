@@ -283,6 +283,17 @@ async def test_herstart_houdt_dossier_en_fotos(hass, coord, hass_client_no_auth)
     await call(cl, "info", key)                                                    # de kijker blijft aangemeld
 
 
+async def test_link_tijdens_het_opstarten(coord, hass_client_no_auth):
+    """Tijdens een herstart mag een goede link niet als vervallen gelden (gevonden 24/12/2026)."""
+    s, (key,) = await make(coord)
+    cl, m = await hass_client_no_auth(), coord.shares
+    bewaard, m.shares, m._loaded = m.shares, {}, False
+    for _ in range(25):
+        await call(cl, "info", key, code=503)
+    m.shares, m._loaded = bewaard, True
+    assert (await call(cl, "info", key, code=403))["code"]                         # gewoon verder, niet afgeremd
+
+
 async def test_afgebroken_stroom_geeft_geen_stil_gat(coord, monkeypatch, tmp_path):
     cut = tmp_path / "kort"
     monkeypatch.setenv("FAKE_CUT_FILE", str(cut))
@@ -607,6 +618,46 @@ async def test_kijker_krijgt_voorrang_op_klaarzetten(coord, hass_client_no_auth,
     assert len(gaten) == 1 and 295_000 < gaten[0] < 305_000, gaten                 # enkel waar er geen opname is
     p = m.progress(sid)
     assert not p["failed"] and p["done"] == p["total"]
+
+
+async def test_voorrang_ook_als_alles_net_start(coord, hass_client_no_auth, monkeypatch):
+    """Alle plaatsen bezet door delen die nog geen ffmpeg hebben: de kijker mag niet op het einde ervan wachten."""
+    monkeypatch.setenv("FAKE_TEMPO", ".3")
+    echt, traag = VigiClient.ensure_clock, {"s": 1.0}
+
+    async def klok_traag(self):
+        await asyncio.sleep(traag["s"])
+        return await echt(self)
+    s, (key, pauze, _p2, _p3) = await stil(coord, monkeypatch, viewers=("Sam", "Noor", "Lou", "Eli"))
+    m, sid, a = coord.shares, s["id"], s["start"]
+    monkeypatch.setattr(VigiClient, "ensure_clock", klok_traag)
+    slots = coord.clips._slots
+    taken = []
+
+    async def werk(van):
+        await slots.acquire(op._Job())
+        try:
+            await m._haal(s, m.prep[sid], op.Deel(1, van, van + 100))
+        finally:
+            slots.release()
+    taken = [asyncio.ensure_future(werk(a + i * 100)) for i in range(3)]
+    await asyncio.sleep(.1)
+    assert slots._busy == 3 and all(d.proc is None for d in m._delen[sid])
+    traag["s"] = 0
+    cl = await hass_client_no_auth()
+    await binnen(cl, key)
+    t = time.monotonic()
+    assert (await beeld(cl, key, 1, (a + 900) * 1000))[0][0] == (a + 900) * 1000
+    assert time.monotonic() - t < 4
+    await asyncio.gather(*taken)
+    # drie kijkers op pauze houden de plaatsen niet bezet voor een vierde
+    monkeypatch.setattr(op, "STIL_S", .5)
+    for i, v in enumerate(s["viewers"][1:]):
+        await m.stukken(s, v["id"], 1, (a + 400 + i * 130) * 1000, 1)
+    await asyncio.sleep(.6)
+    t = time.monotonic()
+    assert (await beeld(cl, key, 1, (a + 1000) * 1000))[0][0] == (a + 1000) * 1000
+    assert time.monotonic() - t < 4
 
 
 async def test_bekijken_zoals_een_kijker(hass, coord, hass_ws_client, hass_client_no_auth, hass_admin_user, klok):
