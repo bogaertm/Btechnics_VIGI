@@ -127,13 +127,18 @@ async def test_nieuw_venster_stopt_oud_en_krijgt_voorrang(hass, tmp_path, monkey
         return True, ""
     monkeypatch.setattr(ClipManager, "_ffmpeg_piece", piece)
     monkeypatch.setattr(ClipManager, "_join", lambda self, c, w, o: asyncio.sleep(0, o.write_bytes(b"x")))
+    async def tot(klaar):   # op het gevolg wachten, niet op een vaste tijd: die is te kort op een drukke machine
+        async with asyncio.timeout(5):
+            while not klaar():
+                await asyncio.sleep(0.01)
     now = int(time.time())
     oud = await m.start(1, "Opslag", now - 3000, now - 2700, [], "x")
     pre = await m.start(1, "Opslag", now - 2000, now - 1700, [], "x", prefetch=True)
+    await tot(lambda: volgorde.count(now - 3000) == 3)
     await asyncio.sleep(0.05)
     assert volgorde.count(now - 3000) == 3 and now - 2000 not in volgorde   # vooraf ophalen wacht
     nieuw = await m.start(1, "Opslag", now - 1000, now - 700, [], "x")
-    await asyncio.sleep(0.05)
+    await tot(lambda: volgorde.count(now - 1000) == 3)
     assert oud.state == "error" and pre.state == "error"                    # oude en vooraf opgehaalde gestopt
     assert volgorde[-3:] == [now - 1000] * 3                                 # nieuw venster meteen aan de beurt
     gate.set()
