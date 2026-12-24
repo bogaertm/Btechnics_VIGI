@@ -200,7 +200,7 @@ h2 { font-size:20px; line-height:1.25; font-weight:700; letter-spacing:-.01em; m
 const $ = (id) => document.getElementById(id);
 const token = location.hash.slice(1);
 const API = "/api/btechnics_vigi/kijk/";
-let S = null, cam = 0, t = 0, speelt = false, punt = null, duiden = false, zoom = { k: 1, x: 0, y: 0 };
+let S = null, cam = 0, t = 0, speelt = false, punt = null, duiden = false, wisVraag = null, zoom = { k: 1, x: 0, y: 0 };
 const cache = new Map();          // foto's in het geheugen: ca. 4 MB per stuk, een gsm heeft niet meer over
 const bezig = new Map();
 
@@ -539,8 +539,15 @@ function vul(d, eerst) {
     const li = document.createElement("li"), a = document.createElement("button"), w = document.createElement("button");
     a.className = "naar"; a.textContent = `${uurs(x.ts)}, ${(d.channels.find((c) => c.channel === x.channel) || {}).name}${x.note ? ": " + x.note : ""}`;
     a.onclick = () => { stop(); wissel(d.channels.findIndex((c) => c.channel === x.channel), x.ts); $("speler").scrollIntoView({ block: "nearest" }); };
-    w.className = "weg"; w.type = "button"; w.textContent = "Wissen"; w.setAttribute("aria-label", `Aanduiding van ${uurs(x.ts)} wissen`);
-    w.onclick = async () => { if (!w.classList.contains("zeker")) { w.classList.add("zeker"); w.textContent = "Zeker wissen"; w.removeAttribute("aria-label"); setTimeout(() => { w.classList.remove("zeker"); w.textContent = "Wissen"; w.setAttribute("aria-label", `Aanduiding van ${uurs(x.ts)} wissen`); }, 4000); return; } try { vul(await post("wis", { id: x.id })); } catch (e) { mis(e, "stand"); } };
+    const wijs = (id) => { wisVraag = id; vul(d); const n = $("mijn").querySelector(id ? ".nee" : ".weg"); if (n) n.focus(); };
+    w.className = "weg"; w.type = "button";
+    if (wisVraag === x.id) {      // de vraag blijft staan tot je kiest, ook als de lijst intussen vernieuwt
+      const nee = document.createElement("button"); nee.type = "button"; nee.className = "nee"; nee.textContent = "Annuleren"; nee.onclick = () => wijs(null);
+      w.classList.add("zeker"); w.textContent = "Ja, wissen"; w.setAttribute("aria-label", `Ja, aanduiding van ${uurs(x.ts)} wissen`);
+      w.onclick = async () => { w.disabled = true; try { const r = await post("wis", { id: x.id }); wisVraag = null; vul(r); } catch (e) { w.disabled = false; mis(e, "stand"); } };
+      li.append(a, w, nee); m.append(li); return;
+    }
+    w.textContent = "Wissen"; w.setAttribute("aria-label", `Aanduiding van ${uurs(x.ts)} wissen`); w.onclick = () => wijs(x.id);
     li.append(a, w); m.append(li);
   });
   $("mijnvak").hidden = !d.moments.length;

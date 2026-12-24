@@ -40,4 +40,12 @@ assert.equal(c._clockToMedia(1030), 20); ok++;   // in het gat: begin van het vo
 assert.equal(c._clockToMedia(1060), 30); ok++;
 assert.equal(c._mediaToClock(25), 1055); ok++;
 assert.equal(c._mediaToClock(60), 1080); ok++;
+// een open vraag (Dossier stoppen, Toegang stoppen) wordt niet weggeveegd door het vernieuwen om de 10 s
+{
+  const k = new BtechnicsVigiCard(); let getekend = 0, open = true;
+  Object.defineProperty(k, "shadowRoot", { value: { querySelector: (q) => (q === ".zekerv" && open ? {} : null), getElementById: () => null } });
+  k._hass = { callWS: async () => ({ shares: [] }) }; k._tab = "dos"; k._drawDos = () => { getekend++; };
+  await k._loadDos(); assert.equal(getekend, 0); ok++;
+  open = false; await k._loadDos(); assert.equal(getekend, 1); ok++;
+}
 console.log(`card: ${ok} ok`);

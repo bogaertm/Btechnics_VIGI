@@ -470,8 +470,12 @@ class ShareManager(Ophalen):
                 v["session"] = v["phone"] = None       # het nummer is niet meer nodig
             self._audit(f"dossier \"{s['title']}\" {state}, foto's gewist")
             self.note(who, f"dossier {state}, foto's gewist", s)
+            await self._store.async_save(self._data())     # eerst dicht en bewaard, wat hierna misloopt opent niets opnieuw
             if s.get("koppel") and not s.get("koppel_weg"):
-                await self.coord.koppeling.stand(s, "gesloten")
+                try:
+                    await self.coord.koppeling.stand(s, "gesloten")
+                except Exception:  # noqa: BLE001  de planning mag het wissen van de beelden nooit tegenhouden
+                    _LOGGER.exception("Stand van dossier %s klaarzetten voor de planning lukt niet", sid)
         await self._stop_prep(sid)
         self._vergeet(sid)
         await self.hass.async_add_executor_job(shutil.rmtree, str(self.folder / sid), True)

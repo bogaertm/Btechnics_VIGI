@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.12.0";
+const VIGI_VERSION = "0.12.1";
 
 // eigen iconen uit de Btechnics stijlgids 2026 (app-iconen en bedieningsiconen): 24 bij 24, kleur van de tekst ernaast
 const ICOON = {
@@ -480,9 +480,26 @@ class BtechnicsVigiCard extends HTMLElement {
       const r = await this._hass.callWS({ type: "btechnics_vigi/share/list" });
       this._dos = r.shares; this._dosBase = r.base; this._wa = r.wa; this._disk = r.disk; this._intro = this._intro || r.intro; this._contacts = r.contacts || []; this._dosErr = null;
     } catch (e) { this._dosErr = e.message || e.code; }
-    if (this._tab === "dos") this._drawDos();
+    if (this._tab === "dos" && !this.shadowRoot.querySelector(".zekerv")) this._drawDos();     // een open vraag nooit wegvegen
     this._loadKoppel();
   }
+
+  /* bevestiging in de plaats van de knoppen; ze vervalt niet vanzelf, want een knop die stil terugspringt lijkt gelukt */
+  _zeker(knop, vraag, ja, doe) {
+    this._zekerWeg();
+    const rij = knop.closest(".drow"), v = document.createElement("div");
+    v.className = "zekerv"; v.setAttribute("role", "group"); v.setAttribute("aria-label", vraag);
+    v.innerHTML = `<b>${esc(vraag)}</b><div class="drow"><button type="button" class="nav weg vol">${esc(ja)}</button><button type="button" class="nav">Annuleren</button></div><div class="err" role="alert"></div>`;
+    const [k, nee] = v.querySelectorAll("button"), f = v.querySelector(".err");
+    nee.addEventListener("click", () => { this._zekerWeg(); knop.focus(); });
+    k.addEventListener("click", async () => {
+      k.disabled = nee.disabled = true; k.textContent = "Bezig…"; f.textContent = "";
+      try { await doe(); } catch (e) { f.textContent = `Niet gelukt: ${e.message || e.code || "geen antwoord van Home Assistant"}`; }
+      if (v.isConnected) { k.disabled = nee.disabled = false; k.textContent = ja; }
+    });
+    v._rij = rij; rij.hidden = true; rij.after(v); nee.focus({ preventScroll: true }); v.scrollIntoView({ block: "nearest" });
+  }
+  _zekerWeg() { const v = this.shadowRoot.querySelector(".zekerv"); if (v) { v._rij.hidden = false; v.remove(); } }
 
   /* ---- aanvragen uit de planning: apart geladen, een trage planning houdt de dossiers niet op ---- */
   async _loadKoppel() {
@@ -633,7 +650,7 @@ class BtechnicsVigiCard extends HTMLElement {
     body.querySelectorAll(".crow").forEach((f) => {
       f.addEventListener("submit", (e) => { e.preventDefault(); doe({ action: "set", name: f.name.value, phone: f.phone.value, ...(f.dataset.id ? { contact: f.dataset.id } : {}) }); });
       const w = f.querySelector("[data-weg]");
-      if (w) w.addEventListener("click", () => { if (!w._sure) { w._sure = true; w.classList.add("zeker"); w.textContent = "Zeker? Klik nog eens"; setTimeout(() => { w._sure = false; w.classList.remove("zeker"); w.textContent = "Verwijderen"; }, 4000); return; } doe({ action: "delete", contact: f.dataset.id }); });
+      if (w) w.addEventListener("click", () => this._zeker(w, `${f.querySelector("[name=name]").defaultValue} uit de lijst verwijderen?`, "Ja, verwijderen", () => doe({ action: "delete", contact: f.dataset.id })));
     });
   }
 
@@ -685,10 +702,14 @@ class BtechnicsVigiCard extends HTMLElement {
     const act = async (action, extra) => {
       try {
         const r = await this._hass.callWS({ type: "btechnics_vigi/share/action", share_id: s.id, action, ...extra });
+        this._zekerWeg();
         this._gotKeys(r);
         if (!r.share) this._dosId = null;
         await this._loadDos();
-      } catch (e) { const er = this.shadowRoot.getElementById("doerr"); if (er) er.textContent = e.message || e.code; }
+      } catch (e) {
+        if (this.shadowRoot.querySelector(".zekerv")) throw e;       // de fout hoort bij de open vraag
+        const er = this.shadowRoot.getElementById("doerr"); if (er) er.textContent = e.message || e.code;
+      }
     };
     $("#dback").addEventListener("click", () => { this._dosId = null; this._keepDos(); this._loadDos(); });
     this._bindReg(body, s.id);
@@ -719,10 +740,19 @@ class BtechnicsVigiCard extends HTMLElement {
         if (er) er.textContent = mis.join(" ");
       });
     }
-    // stoppen en verwijderen kan niet ongedaan gemaakt worden: tweede klik bevestigt
+    // wat niet ongedaan gemaakt kan worden, vraagt een bevestiging die blijft staan tot je kiest
+    const VRAAG = {
+      close: ["Dossier stoppen? Niemand kan daarna nog kijken en de beelden worden gewist.", "Ja, dossier stoppen"],
+      delete: ["Verslag verwijderen? De aanduidingen en het logboek van dit dossier zijn dan weg.", "Ja, verwijderen"],
+      revoke: ["kan daarna niet meer kijken met deze link.", "Ja, toegang stoppen"],
+      renew: ["krijgt een nieuwe link. De vorige link werkt dan niet meer.", "Ja, nieuwe link maken"],
+      send: ["krijgt een nieuwe link via WhatsApp. De vorige link werkt dan niet meer.", "Ja, versturen"] };
     body.querySelectorAll("[data-s],[data-act]").forEach((b) => b.addEventListener("click", () => {
-      if (!b._sure) { b._sure = true; const t = b.innerHTML; b.classList.toggle("zeker", b.classList.contains("weg")); b.textContent = b.dataset.s === "close" ? "Zeker? De beelden worden gewist" : "Zeker? Klik nog eens"; setTimeout(() => { b._sure = false; b.classList.remove("zeker"); b.innerHTML = t; }, 4000); return; }
-      if (b.dataset.s) act(b.dataset.s); else { const id = b.closest(".vw").dataset.id; if (b.dataset.act === "send") { delete this._dosKeys[id]; b.disabled = true; } act(b.dataset.act, { viewer: id, ...(b.dataset.act === "send" ? { intro: this._intro } : {}) }); }
+      const vw = b.closest(".vw"), actie = b.dataset.s || b.dataset.act, [t, ja] = VRAAG[actie], id = vw && vw.dataset.id;
+      this._zeker(b, vw ? `${s.viewers.find((v) => v.id === id).name} ${t}` : t, ja, () => {
+        if (actie === "send") delete this._dosKeys[id];
+        return act(actie, vw ? { viewer: id, ...(actie === "send" ? { intro: this._intro } : {}) } : undefined);
+      });
     }));
     body.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
       const txt = keys[b.closest(".vw").dataset.id][b.dataset.copy], w = b.querySelector("span"), t = w.textContent;
@@ -1527,7 +1557,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .nav, .helpb, .link, .ctrl button, .pc, .evb, .prim { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:var(--kh); padding:0 18px; border:2px solid var(--inkt); border-radius:999px; background:transparent; font-size:var(--kt); line-height:1.2; font-weight:700; cursor:pointer; text-align:center; }
 .nav.ic, .ctrl button.ic { width:var(--kh); min-width:var(--kh); padding:0; }
 .prim { background:var(--oranje); border-color:transparent; color:var(--op-oranje); }
-.weg { border-color:var(--fout); color:var(--fout); } .weg.zeker { background:var(--fout); color:var(--op-fout); }
+.weg { border-color:var(--fout); color:var(--fout); } .weg.vol { background:var(--fout); color:var(--op-fout); }
+.drow[hidden] { display:none; } .zekerv { display:grid; gap:12px; border:2px solid var(--fout); border-radius:14px; padding:16px; max-width:680px; font-size:16px; line-height:1.4; } .zekerv .err:empty { display:none; }
 @media (hover:hover) {
   .tab:hover, .chip:hover { background:var(--vlak); color:var(--inkt); }
   .nav:hover, .helpb:hover, .ctrl button:hover, .pc:hover, .evb:hover { background:var(--inkt); color:var(--kaart); } .pc:hover .sub, .evb:hover .sub { color:inherit; }

@@ -215,3 +215,32 @@ async def test_instellen(hass, coord, plan, monkeypatch):  # noqa: F811
     assert (await zet(koppel_url="https://ander.be"))["errors"] == {CONF_KOPPEL_TOKEN: "koppel_kort"} and len(gezien) == n, "geheim nooit naar een nieuw adres"
     assert (await zet())["type"] == "create_entry"
     assert CONF_KOPPEL_TOKEN not in e.options and not hass.data[DOMAIN][e.entry_id].koppeling.aan
+
+
+async def test_stoppen_sluit_meteen_af_ook_als_de_planning_hapert(hass, coord, plan, hass_ws_client, hass_client_no_auth, monkeypatch):  # noqa: F811
+    """Melding 24/12/2026, dossier stoppen: kijker eruit, beelden weg en bewaard, wat de koppeling ook doet."""
+    from custom_components.btechnics_vigi.websocket import async_register_ws
+    from tests.test_shares import call, ready
+    async_register_ws(hass)
+    ws = await hass_ws_client(hass)
+    m = coord.shares
+    await coord.koppeling.lijst()
+    s, (key,) = await make(coord, koppel=K1)
+    sid = s["id"]
+    await ready(coord, sid)
+    http = await hass_client_no_auth()
+    await call(http, "open", key, {"code": key["code"]})
+    await call(http, "info", key)
+
+    async def stuk(*_a):
+        raise OSError("schijf")
+    monkeypatch.setattr(coord.koppeling, "stand", stuk)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/share/action", "share_id": sid, "action": "close"})
+    r = await ws.receive_json()
+    assert r["success"] and not r["result"]["share"]["open"]
+    await call(http, "info", key, code=403)
+    assert not (m.folder / sid).exists()
+    nieuw = sh.ShareManager(hass, coord, m.folder)
+    await nieuw.async_load()
+    assert nieuw.shares[sid]["state"] == "gestopt"
+    await nieuw.stop_all()
