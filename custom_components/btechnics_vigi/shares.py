@@ -256,7 +256,7 @@ class ShareManager(Ophalen):
                      hint: int | None, hours: int, viewers: list[str], contacts: list[str] = (), koppel: str | None = None) -> tuple[dict, list[dict]]:
         if not self._loaded:
             raise ShareError("Home Assistant start nog. Probeer over een minuut opnieuw.")
-        if koppel and koppel not in self.coord.koppeling.aanvragen:
+        if koppel and not await self.coord.koppeling.nog_open(koppel):
             raise ShareError("Deze aanvraag bestaat niet meer. Ga terug naar alle dossiers.")
         now = int(time.time())
         title, reason = _clean(title, 80), _clean(reason, 300)

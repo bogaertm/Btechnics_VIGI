@@ -613,7 +613,9 @@ class BtechnicsVigiCard extends HTMLElement {
       if (!w) { el.textContent = ""; return; }
       const uren = ((w.end - w.start) / 3600) * n;
       el.textContent = `Van ${this._when(w.start)} tot ${this._when(w.end)}.` + (n ? ` Klaarzetten duurt naar schatting ${dur(Math.ceil((uren * 3600) / 2.8 / 60) * 60)}, kijken kan al vanaf het eerste stuk.` : "")
-        + (w.hint && (w.hint < w.start || w.hint > w.end) ? " Het vermoedelijke uur valt buiten het venster." : "");
+        + (w.hint && (w.hint < w.start || w.hint > w.end) ? " Het vermoedelijke uur valt buiten het venster." : "")
+        // een shift loopt door tot na middernacht: 01:00 op de dag van de aanvraag is de nacht ervoor
+        + (a && f.from.value < "07:00" && f.day.value === a.dag ? ` Dit is de nacht voor de shift van ${dayLabel(d, true)}. Was het na middernacht in die shift, zet de dag dan op ${dayLabel(addDays(d, 1), true)}.` : "");
     };
     f.addEventListener("input", show); show();
     body.querySelector("#dcancel").addEventListener("click", () => { this._dosNew = false; this._drawDos(); });

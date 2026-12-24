@@ -134,6 +134,13 @@ class Koppeling:
         return [{**a, "channels": [c for c in self.cameras.get(a["plek"], []) if self.coord.channel(c)]}
                 for a in self.aanvragen.values() if a["koppel"] not in bezet]
 
+    async def nog_open(self, koppel: str) -> bool:
+        """Vlak voor het maken: vers nakijken, want de aanvraag kan intussen weggehaald zijn, of Home Assistant herstart.
+        Is de planning onbereikbaar, dan geldt de laatst gekende lijst."""
+        self._gehaald = 0.0
+        await self.lijst()
+        return koppel in self.aanvragen
+
     @staticmethod
     def _lees(r) -> dict | None:
         if not isinstance(r, dict):

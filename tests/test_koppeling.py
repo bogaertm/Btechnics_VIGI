@@ -158,6 +158,19 @@ async def test_gestopt_tijdens_het_klaarzetten(hass, coord, plan):  # noqa: F811
     assert not plan.posts and [a["koppel"] for a in await coord.koppeling.lijst()] == [K1, K2]
 
 
+async def test_aanvraag_vers_nagekeken_voor_het_maken(hass, coord, plan):  # noqa: F811
+    """Audit 24/12/2026: na een herstart met het formulier nog open, of als de planning ze intussen weghaalde."""
+    k = coord.koppeling
+    assert not k.aanvragen                               # net herstart, niemand opende het tabblad al
+    s, _ = await make(coord, koppel=K1)
+    assert s["koppel"] == K1
+    await k.lijst()
+    del plan.rijen[K2]                                   # weggehaald in de planning, de lijst hier is nog oud
+    with pytest.raises(sh.ShareError, match="bestaat niet meer"):
+        await make(coord, koppel=K2)
+    assert len(coord.shares.shares) == 1
+
+
 async def test_een_aanvraag_geeft_nooit_twee_dossiers(hass, coord, plan):  # noqa: F811
     await coord.koppeling.lijst()
     r = await asyncio.gather(make(coord, koppel=K1), make(coord, koppel=K1), return_exceptions=True)
@@ -196,11 +209,11 @@ async def test_storing_stand_blijft_wachten_ook_na_herstart(hass, coord, plan, s
 async def test_koppeling_weggehaald_stopt_met_proberen(hass, coord, plan, wat):  # noqa: F811
     k = coord.koppeling
     await k.lijst()
-    if wat == "weg":
+    s, _ = await make(coord, koppel=K1)
+    if wat == "weg":                     # tijdens het klaarzetten
         plan.rijen.pop(K1)
     else:
         plan.rijen[K1]["dossier"] = "iets-anders"
-    s, _ = await make(coord, koppel=K1)
     await wacht(lambda: plan.posts and not k.uit)
     assert s["koppel_weg"] and s["state"] == "open"
     n = len(plan.posts)
