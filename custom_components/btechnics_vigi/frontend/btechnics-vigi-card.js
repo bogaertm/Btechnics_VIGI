@@ -202,7 +202,7 @@ class BtechnicsVigiCard extends HTMLElement {
     const r = this.shadowRoot;
     const tabs = [["live", "Live"]].concat(this._admin ? [["rec", "Opnames"], ["dos", "Dossiers"]] : []);
     r.innerHTML = `<style>${CSS}</style><ha-card>
-      <div class="top"><div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${this._tab === k ? "on" : ""}" data-tab="${k}" aria-pressed="${this._tab === k}">${l}</button>`).join("")}</div>
+      <div class="top"><nav class="tabs" aria-label="Weergave">${tabs.map(([k, l]) => `<button class="tab ${this._tab === k ? "on" : ""}" data-tab="${k}"${this._tab === k ? ` aria-current="page"` : ""}>${l}</button>`).join("")}</nav>
       <span class="topr"><button class="helpb ${this._help ? "on" : ""}" id="helpb" aria-label="Handleiding" title="Handleiding">${ic("handleiding")}<span>Handleiding</span></button><span class="ver">Btechnics VIGI ${VIGI_VERSION}</span></span></div>
       ${this._help ? `<div class="help">${HELP(this._admin)}</div>` : ""}
       ${this._err ? `<div class="err">${esc(this._err)}</div>` : ""}
@@ -813,7 +813,8 @@ class BtechnicsVigiCard extends HTMLElement {
     body.innerHTML = `
       <div class="rec">
         <aside class="side">
-          <div class="chips" role="tablist">${chs.map((c) => `<button class="chip ${c.channel === this._sel.channel ? "on" : ""}" data-ch="${c.channel}">${esc(c.name)}</button>`).join("")}</div>
+          <fieldset class="cams"><legend>Camera</legend>${chs.map((c) => `<label><input type="radio" name="cam" value="${c.channel}" ${c.channel === this._sel.channel ? "checked" : ""}>${esc(c.name)}</label>`).join("")}</fieldset>
+          <label class="veld camk">Camera<select id="camk">${chs.map((c) => `<option value="${c.channel}" ${c.channel === this._sel.channel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
           <div class="cal" id="cal"></div>
           <div class="sub" id="range"></div>
         </aside>
@@ -842,8 +843,10 @@ class BtechnicsVigiCard extends HTMLElement {
           </div>
         </section>
       </div>`;
-    body.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => {
-      this._sel.channel = +b.dataset.ch; this._stopAll(); this._renderRec();
+    // camera kiezen: keuzerondjes op een computer, een keuzelijst op een gsm (de CSS toont er een van de twee)
+    body.querySelectorAll("[name=cam], #camk").forEach((el) => el.addEventListener("change", () => {
+      this._sel.channel = +el.value; this._stopAll(); this._renderRec();
+      body.querySelector(el.id ? "#camk" : "[name=cam]:checked").focus({ preventScroll: true });   // met de pijltjes verder kiezen
     }));
     const tl = body.querySelector("#tlbar");
     tl.addEventListener("click", (ev) => this._clickTimeline(ev));
@@ -863,9 +866,8 @@ class BtechnicsVigiCard extends HTMLElement {
     body.querySelectorAll(".sp").forEach((b) => b.addEventListener("click", () => this._setSpeed(+b.dataset.s)));
     if (!this._keys) {
       this._keys = (ev) => {
-        if (this._tab !== "rec" || !this._cur || ev.target && /INPUT|TEXTAREA/.test(ev.target.tagName)) return;
         const path = ev.composedPath ? ev.composedPath() : [];
-        if (!path.includes(this)) return;
+        if (this._tab !== "rec" || !this._cur || !path.includes(this) || /^(INPUT|TEXTAREA|SELECT)$/.test(path[0].tagName)) return;
         if (ev.key === " ") { ev.preventDefault(); this._togglePlay(); }
         else if (ev.key === "ArrowLeft") this._seekBy(-10);
         else if (ev.key === "ArrowRight") this._seekBy(10);
@@ -1530,7 +1532,7 @@ const HELP = (admin) => `
 <ul><li>De beelden vernieuwen om de 4 seconden. Klik op een camera voor live video (meestal binnen 2 tot 4 seconden).</li>
 <li>Live gebruikt de lage kwaliteit van de camera (substream), zonder geluid.</li>${admin ? "<li>Met Camera's een naam geven kies je zelf hoe elke camera heet. Die naam komt overal terug.</li>" : ""}</ul>
 ${admin ? `<h4>Opnames terugkijken</h4>
-<ul><li>Kies een camera bovenaan en een dag in de kalender. Een oranje puntje betekent dat er opnames zijn.</li>
+<ul><li>Kies een camera en daarna een dag in de kalender. Een oranje puntje betekent dat er opnames zijn.</li>
 <li>De 24 vakjes tonen per uur hoeveel er opgenomen is. Klik op een uur om in te zoomen; het puntje rechtsboven betekent meldingen in dat uur.</li>
 <li>Klik op de tijdlijn om af te spelen vanaf dat tijdstip. Je ziet meteen beeld; na ongeveer een minuut is het stuk binnen en kan je spoelen, versnellen en downloaden.</li>
 <li>Automatisch verder speelt vanzelf het volgende stuk, ook na middernacht met de volgende dag.</li></ul>
@@ -1567,11 +1569,11 @@ ha-card { padding:16px 20px 20px; background:var(--kaart); color:var(--inkt); fo
 svg.i { width:20px; height:20px; flex:none; fill:currentColor; display:block; }
 button { font:inherit; font-variant-numeric:inherit; color:var(--inkt); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline:3px solid var(--inkt); outline-offset:2px; }
-.top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
-.tabs { display:flex; gap:4px; }
-/* tabbladen en keuzes: gekozen = keuzekleur, oranje blijft voor de hoofdknop */
-.tab, .chip { border:none; background:none; min-height:var(--kh); padding:0 16px; border-radius:999px; cursor:pointer; font-size:var(--kt); font-weight:600; color:var(--grijs); }
-.tab.on, .chip.on, .sp.on, .helpb.on { background:var(--keuze) !important; border-color:var(--keuze) !important; color:var(--op-keuze) !important; font-weight:700; }
+.top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:20px; padding-bottom:16px; border-bottom:1px solid var(--lijn); flex-wrap:wrap; }
+/* menu: een balk met de weergaven, het actieve item is een pil in de keuzekleur; een camera kiezen ziet er bewust anders uit */
+.tabs { display:flex; gap:4px; padding:4px; background:var(--vlak); border-radius:999px; }
+.tab { border:none; background:none; min-height:var(--kh); padding:0 16px; border-radius:999px; cursor:pointer; font-size:var(--kt); font-weight:600; color:var(--grijs); }
+.tab.on, .sp.on, .helpb.on { background:var(--keuze) !important; border-color:var(--keuze) !important; color:var(--op-keuze) !important; font-weight:700; }
 .topr { display:flex; align-items:center; gap:12px; }
 .nav, .helpb, .link, .ctrl button, .pc, .evb, .prim { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:var(--kh); padding:0 18px; border:2px solid var(--inkt); border-radius:999px; background:transparent; font-size:var(--kt); line-height:1.2; font-weight:700; cursor:pointer; text-align:center; }
 .nav.ic, .ctrl button.ic { width:var(--kh); min-width:var(--kh); padding:0; }
@@ -1579,7 +1581,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .weg { border-color:var(--fout); color:var(--fout); } .weg.vol { background:var(--fout); color:var(--op-fout); }
 .drow[hidden] { display:none; } .zekerv { display:grid; gap:12px; border:2px solid var(--fout); border-radius:14px; padding:16px; max-width:680px; font-size:16px; line-height:1.4; } .zekerv .err:empty { display:none; }
 @media (hover:hover) {
-  .tab:hover, .chip:hover { background:var(--vlak); color:var(--inkt); }
+  .tab:hover { background:var(--kaart); color:var(--inkt); } .cams label:hover { background:var(--vlak); }
   .nav:hover, .helpb:hover, .ctrl button:hover, .pc:hover, .evb:hover { background:var(--inkt); color:var(--kaart); } .pc:hover .sub, .evb:hover .sub { color:inherit; }
   .prim:hover, .ctrl .dl:hover { background:var(--oranje-druk); color:var(--op-oranje); } .weg:hover { background:var(--fout); color:var(--op-fout); }
 }
@@ -1626,7 +1628,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .rec { display:grid; grid-template-columns:300px minmax(0,1fr); gap:20px; }
 .side { display:flex; flex-direction:column; gap:12px; min-width:0; }
 .main { min-width:0; display:flex; flex-direction:column; gap:8px; }
-.chips { display:flex; gap:4px; flex-wrap:wrap; }
+.cams { margin:0; min-width:0; border:1px solid var(--lijn); border-radius:14px; padding:12px 8px 8px; } .cams legend { float:left; width:100%; padding:0 8px 4px; }
+.cams label { clear:both; display:flex; align-items:center; gap:12px; min-height:44px; padding:4px 8px; border-radius:8px; cursor:pointer; overflow-wrap:anywhere; } .cams label:has(:checked) { font-weight:700; }
+.side .camk { display:none; }
 .cal { border:1px solid var(--lijn); border-radius:14px; padding:12px; }
 .calhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
 .calhead b { text-transform:capitalize; }
@@ -1668,9 +1672,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .speeds { display:flex; gap:2px; border:2px solid var(--lijn); border-radius:999px; padding:2px; } .ctrl .sp { border-color:transparent; padding:0 10px; min-width:44px; min-height:calc(var(--kh) - 4px); }
 .ctrl .dl:not(:disabled) { background:var(--oranje); border-color:transparent; color:var(--op-oranje); }
 .auto { display:flex; gap:8px; align-items:center; font-size:15px; min-height:44px; cursor:pointer; }
-input[type=checkbox] { appearance:none; flex:none; margin:0; width:24px; height:24px; border:2px solid var(--grijs); background:var(--kaart); border-radius:7px; display:grid; place-items:center; cursor:pointer; }
+input[type=checkbox], input[type=radio] { appearance:none; flex:none; margin:0; width:24px; height:24px; border:2px solid var(--grijs); background:var(--kaart); border-radius:7px; display:grid; place-items:center; cursor:pointer; }
 input[type=checkbox]:checked { background:var(--keuze); border-color:var(--keuze); }
 input[type=checkbox]:checked::after { content:""; width:6px; height:11px; border:solid var(--op-keuze); border-width:0 3px 3px 0; border-radius:1px; transform:translateY(-1px) rotate(45deg); }
+input[type=radio] { border-radius:50%; } input[type=radio]:checked { border:7px solid var(--keuze); }
 h3 { margin:0; font-size:20px; line-height:1.25; font-weight:700; letter-spacing:-.01em; } h4 { margin:24px 0 8px; font-size:17px; line-height:1.3; }
 .dhead, .drow, .vtop { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; } .dhead { justify-content:space-between; margin-bottom:12px; } .dhead > .sub { flex:1 1 260px; }
 #dreg { margin-top:16px; } summary { display:inline-flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; padding:0 8px 0 0; font-size:16px; font-weight:700; border-radius:8px; list-style:none; text-decoration:underline; text-underline-offset:4px; } summary::-webkit-details-marker { display:none; } details[open] > summary svg.i { transform:rotate(180deg); }
@@ -1687,7 +1692,7 @@ h2 { margin:0; font-size:28px; line-height:1.12; font-weight:800; letter-spacing
 .dform .chk { display:flex; align-items:center; gap:12px; min-height:44px; font-weight:400; cursor:pointer; }
 .dform fieldset { border:0; padding:0; display:flex; flex-wrap:wrap; gap:0 24px; margin:0; min-width:0; } legend { padding:0; font-size:16px; font-weight:700; }
 .dform .kort { max-width:240px; } .dcols { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:16px; align-items:end; }
-input:not([type=checkbox]), textarea, select { font:inherit; font-size:16px; font-weight:400; font-variant-numeric:inherit; color:var(--inkt); background:var(--kaart); border:1.5px solid var(--grijs); border-radius:14px; padding:10px 16px; min-height:48px; width:100%; min-width:0; }
+input:not([type=checkbox], [type=radio]), textarea, select { font:inherit; font-size:16px; font-weight:400; font-variant-numeric:inherit; color:var(--inkt); background:var(--kaart); border:1.5px solid var(--grijs); border-radius:14px; padding:10px 16px; min-height:48px; width:100%; min-width:0; }
 textarea { min-height:104px; resize:vertical; display:block; } ::placeholder { color:var(--grijs); opacity:1; }
 select { appearance:none; padding-right:44px; background-image:linear-gradient(45deg,transparent 50%,var(--grijs) 50%),linear-gradient(-45deg,transparent 50%,var(--grijs) 50%); background-size:8px 8px; background-position:right 23px center,right 16px center; background-repeat:no-repeat; }
 .paneel { display:grid; gap:12px; border:1px solid var(--lijn); border-radius:24px; padding:20px; margin-bottom:16px; max-width:680px; }
@@ -1703,10 +1708,9 @@ select { appearance:none; padding-right:44px; background-image:linear-gradient(4
 @media (max-width:760px) {
   ha-card { padding:16px 12px; border-radius:14px; }
   .rec { grid-template-columns:minmax(0, 1fr); }
-  .chips { flex-wrap:nowrap; overflow-x:auto; padding:4px; margin:-4px; scrollbar-width:none; }
-  .chip { white-space:nowrap; }
+  .cams { display:none; } .side .camk { display:grid; }
   .feiten { grid-template-columns:minmax(0, 1fr); gap:0; padding:12px 16px; } .feiten dd { margin-bottom:8px; }
-  .tab { padding:0 14px; } .ver, .helpb span { display:none; } .helpb { width:48px; padding:0; }
+  .top { flex-wrap:nowrap; } .tabs { flex:1; min-width:0; } .tab { flex:1 1 auto; padding:0 8px; } .ver, .helpb span { display:none; } .helpb { flex:none; width:48px; padding:0; }
   .ditem { grid-template-columns:minmax(0, 1fr); } .ditem .sub:last-of-type { text-align:left; } .ditem .dst { grid-column:1; grid-row:auto; justify-self:start; order:1; } .ditem .akt { grid-column:1; grid-row:auto; } .ticks.uur span:nth-child(even) { display:none; }
   .hours { grid-template-columns:repeat(8, minmax(0,1fr)); }
   .ctrl { justify-content:center; } .ctrl .grow { display:none; } .player { padding:12px; border-radius:14px; } .ctrl .sp { padding:0; min-width:44px; }
