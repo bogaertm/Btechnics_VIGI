@@ -5,7 +5,7 @@
  * afspeelsessies. Daarom: meteen kijken via een stream (HA) en tegelijk het stuk als mp4 binnenhalen (3 delen
  * tegelijk). Zodra het bestand klaar is, schakelt de speler over: spoelen, 0,5x tot 16x, beeld per beeld, download.
  */
-const VIGI_VERSION = "0.12.2";
+const VIGI_VERSION = "0.12.3";
 
 // eigen iconen uit de Btechnics stijlgids 2026 (app-iconen en bedieningsiconen): 24 bij 24, kleur van de tekst ernaast
 const ICOON = {
